@@ -6,7 +6,7 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 2: the repository and plan. Nothing is deployed yet. See `IMPLEMENTATION_LOG.md`.
+Phase 3: the core Compose stack (Caddy + PostgreSQL) is written and tested locally. It isn't deployed yet because the Oracle VM is still being provisioned. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
@@ -28,14 +28,20 @@ Models: free NVIDIA Nemotron (build.nvidia.com), with the free Gemini tier as fa
 ## Repo layout (planned)
 
 ```
-compose/        docker-compose.yml, per-environment overrides
-caddy/          Caddyfile
-api/            Django REST API
-hermes/         Hermes configs per profile (no secrets)
-connector/      Windows connector
-scripts/        install, health, backup, restore
-docs/           ARCHITECTURE, DEPLOYMENT, SECURITY, BACKUP_RESTORE, OPERATIONS, MIGRATION
+docker-compose.yml   core stack (Caddy, Postgres; more services per phase)
+.env.example         server env template; real .env never committed
+caddy/               Caddyfile
+postgres/init/       first-start script: pwis_work + pwis_personal, one role each
+scripts/health.sh    health, isolation and exposure checks
+docs/DEPLOYMENT.md   how to bring the stack up
+api/                 Django REST API (Phase 5, planned)
+hermes/              Hermes configs per profile, no secrets (Phase 4, planned)
+connector/           Windows connector (Phase 8, planned)
 ```
+
+## Quick start
+
+See `docs/DEPLOYMENT.md`. In short: `cp .env.example .env`, fill it in, `docker compose up -d`, `./scripts/health.sh`.
 
 ## Rules
 
