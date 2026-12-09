@@ -1,0 +1,87 @@
+# PWIS core stack — Phase 3 foundation (Caddy + PostgreSQL).
+# Hermes, API and backup services join in later phases.
+# Image tags pinned and checked multi-arch (linux/arm64 present) on 2026-12-09.
+
+name: pwis
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PWIS_DOMAIN: ${PWIS_DOMAIN:?set PWIS_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  postgres:
+    image: postgres:18.7-alpine3.25
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-pwis_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      POSTGRES_DB: postgres
+      PWIS_WORK_DB_PASSWORD: ${PWIS_WORK_DB_PASSWORD:?set in .env}
+      PWIS_PERSONAL_DB_PASSWORD: ${PWIS_PERSONAL_DB_PASSWORD:?set in .env}
+      TZ: Asia/Kolkata
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - log_connections=on
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [db]          # internal-only network, no published ports
+    mem_limit: 768m
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging
+
+networks:
+  edge: {}                  # Caddy only; needs internet for Let's Encrypt
+  db:
+    internal: true          # no route out; only services that need Postgres join it
+  net_work:
+    internal: true          # hermes-work + api (Phase 4/5)
+  net_personal:
+    internal: true          # hermes-personal + api (Phase 4/5)
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  pg_data: {}
