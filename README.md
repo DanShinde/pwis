@@ -1,23 +1,25 @@
 # PWIS — Personal Work Intelligence System
 
-A personal and work AI assistant built on [Hermes Agent](https://hermes-agent.nousresearch.com/docs/), self-hosted with Docker Compose on an Oracle Cloud Always Free ARM VM. It is portable to a local server later.
+A personal and work AI assistant built on [Hermes Agent](https://hermes-agent.nousresearch.com/docs/), self-hosted with Docker Compose on Oracle Cloud Always Free, one small VM per profile, with managed free tiers for the database, files and ingress. It is portable to a local server later.
 
 PWIS is a ground-up rebuild that carries over what the earlier Obsitant project learned (see `DECISIONS.md` → Lessons).
 
 ## Status
 
-Phase 3: the core Compose stack (Caddy + PostgreSQL) is written and tested locally. It isn't deployed yet because the Oracle VM is still being provisioned. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phase 3: the per-host Compose stack is written and locally validated. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
-| Service | Role | Exposed |
+| Piece | Where | Per profile |
 | --- | --- | --- |
-| caddy | HTTPS (Let's Encrypt) + reverse proxy | 80, 443 |
-| api | Django REST: JWT auth, profile authorization, audit log, devices, files, transcripts | internal |
-| postgres | `pwis_work` and `pwis_personal`, separate roles | internal |
-| hermes-work | Hermes Agent, own volume, MyVault checkout excluding `Personal/` | internal |
-| hermes-personal | Hermes Agent, own volume, MyVault checkout of `Personal/` only | internal |
-| backup | Nightly encrypted dumps to OCI Object Storage | internal |
+| hermes (Phase 4) | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
+| cloudflared | same VM; Cloudflare Tunnel, no inbound ports | one tunnel each |
+| api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
+| Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
+| Embeddings | Cloudflare Workers AI, bge-base (768 dims) | shared account |
+| Files + backups | Cloudflare R2, nightly encrypted backup | separate bucket and token |
+
+A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
 Clients: one Telegram bot per profile first, then a PWA in this repo. A Windows connector dials out to the API over a WebSocket.
 
@@ -28,12 +30,14 @@ Models: free NVIDIA Nemotron (build.nvidia.com), with the free Gemini tier as fa
 ## Repo layout (planned)
 
 ```
-docker-compose.yml   core stack (Caddy, Postgres; more services per phase)
-.env.example         server env template; real .env never committed
-caddy/               Caddyfile
-postgres/init/       first-start script: pwis_work + pwis_personal, one role each
-scripts/health.sh    health, isolation and exposure checks
-docs/DEPLOYMENT.md   how to bring the stack up
+docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
+.env.example         host env template (one profile); real .env never committed
+.github/workflows/   oci-launch.yml: create Micro VMs on demand, retry A1 every 15 min
+db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
+caddy/               Caddyfile (local profile)
+postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
+scripts/             setup-micro, db-migrate, backup-r2, oci-launch, health
+docs/DEPLOYMENT.md   accounts, VM creation, host setup, backup and restore
 api/                 Django REST API (Phase 5, planned)
 hermes/              Hermes configs per profile, no secrets (Phase 4, planned)
 connector/           Windows connector (Phase 8, planned)
@@ -41,11 +45,12 @@ connector/           Windows connector (Phase 8, planned)
 
 ## Quick start
 
-See `docs/DEPLOYMENT.md`. In short: `cp .env.example .env`, fill it in, `docker compose up -d`, `./scripts/health.sh`.
+See `docs/DEPLOYMENT.md`. In short: create the VM with the `OCI launch` workflow, then on the VM `cp .env.example .env`, fill it in, `./scripts/setup-micro.sh`, `docker compose up -d`, `./scripts/db-migrate.sh`, `./scripts/health.sh`.
 
 ## Rules
 
 - No secrets in Git. Real values go in `.env` on the server only.
 - Always Free resources only. Never upgrade the Oracle account.
-- Never expose Postgres, Redis, Docker or Hermes ports publicly.
+- Never expose Postgres, Redis, Docker or Hermes ports publicly. Ingress goes through Cloudflare Tunnel.
+- A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.

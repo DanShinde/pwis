@@ -2,6 +2,28 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-09 — Hosting switch: Micro pair + managed services
+
+PHASE: 3 Infrastructure foundation (re-targeted)
+STATUS: In Progress (written and locally validated; waits on accounts and VMs)
+
+ACTIONS PERFORMED
+- Oracle A1 in Mumbai was out of capacity on every attempt. Dan chose one E2.1.Micro VM per profile with Neon, R2, Workers AI and Cloudflare Tunnel (DECISIONS 12).
+- `docker-compose.yml`: one profile per host (`PWIS_PROFILE`), `cloudflared` by default; Postgres (now `pgvector/pgvector:1.0.0-pg18`) and Caddy moved behind the `local` profile.
+- `db/migrations/001_init.sql` + `scripts/db-migrate.sh`: pgvector, `schema_migrations`, `vault_chunks` with provider/model per row and an HNSW index.
+- `scripts/setup-micro.sh` (swap, Docker, sparse vault checkout per profile, backup cron), `scripts/backup-r2.sh` (encrypted pg_dump + volumes to R2, 14 days).
+- `.github/workflows/oci-launch.yml` + `scripts/oci-launch.sh`: create Micro VMs on demand; retry A1 every 15 min and open an issue when it lands.
+- `scripts/health.sh` rewritten for per-host checks (tunnel, pgvector, isolation, exposure, swap).
+
+VALIDATION (cloud dev container, amd64, Docker 29.9.3)
+- `docker compose config -q` passed with and without `--profile local`.
+- Local profile: Postgres came up healthy with pgvector 1.0.0 in both databases. The migration applied as the `pwis_work` role and again idempotently; `pwis_work` was still refused by `pwis_personal`. `pg_dump --format=custom` through the client image worked.
+- `oci-launch.sh` against a stubbed `oci`: out-of-capacity → exit 0 `no-capacity`; success → `created`; auth error → exit 1 with code/message only; existing VM → skip.
+- Not yet tested: real Neon, R2, tunnel and OCI calls, Micro VM runtime, restore drill. These need the accounts.
+
+COST: none.
+NEXT: Dan creates the Neon, Cloudflare and OCI API keys (docs/DEPLOYMENT.md §1–2); then host setup; then Phase 4 (Hermes).
+
 ## 2026-12-09 — Phase 3: core stack (written, locally validated)
 
 PHASE: 3 Infrastructure foundation

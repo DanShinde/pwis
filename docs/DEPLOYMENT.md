@@ -1,48 +1,87 @@
 # Deployment
 
-How to bring up the PWIS core stack on the Oracle VM (or any Linux host with Docker).
+PWIS runs one profile per host. While Oracle has no A1 capacity in Mumbai, each profile gets its own Oracle **E2.1.Micro** VM (Always Free, 1 GB RAM), and the stateful parts live in managed free tiers:
 
-## Prerequisites (Phase 1)
+| Piece | Where | Per profile |
+| --- | --- | --- |
+| Hermes (Phase 4) + cloudflared | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
+| Postgres + pgvector | Neon, region `aws-ap-southeast-1` (Singapore) | project `pwis-work` / `pwis-personal` |
+| Embeddings | Cloudflare Workers AI `@cf/baai/bge-base-en-v1.5` (768 dims) | shared account, no stored data |
+| Files and backups | Cloudflare R2 | bucket `pwis-work` / `pwis-personal`, token scoped to that bucket |
+| Ingress | Cloudflare Tunnel | one tunnel per host; no inbound ports |
 
-- Ubuntu 24.04 ARM64, non-root admin user in the `docker` group.
-- Docker Engine + Compose plugin installed from Docker's apt repository.
-- UFW allows only 22 (from your IP), 80 and 443. The OCI security list allows the same.
-- A DNS A record for your PWIS subdomain pointing at the VM's public IP. On Cloudflare, keep it **DNS only (grey cloud)** until the certificate is issued.
+No host ever holds the other profile's database URL, bucket token, bot token or vault files. `scripts/health.sh` checks this.
 
-## Phase 3: core stack
+## 1. Accounts (once, in a browser)
+
+1. **Neon** (neon.com, free plan, no card): create projects `pwis-work` and `pwis-personal` in AWS Asia Pacific (Singapore). In each, rename the default database to `pwis` (or create it) and copy the **pooled** connection string.
+2. **Cloudflare** (free): R2 → create buckets `pwis-work` and `pwis-personal`, then one R2 API token per bucket with *Object Read & Write* on that bucket only. Zero Trust → Networks → Tunnels → create tunnels `pwis-work` and `pwis-personal` (Docker connector) and copy each token. Public hostnames are added in Phase 5, when the API exists.
+3. **OCI API key** for the launch workflow: Console → Profile → API keys → *Add API key* → generate and download the private key. Copy the user OCID, tenancy OCID and fingerprint from the config preview.
+4. **SSH key** for the VMs: `ssh-keygen -t ed25519 -f ~/.ssh/pwis` on your PC. The public half goes to GitHub, the private half stays on the PC.
+
+## 2. Create the VMs (GitHub Actions, no Console form)
+
+Repo → Settings → Secrets and variables → Actions → add secrets:
+
+| Secret | Value |
+| --- | --- |
+| `OCI_CLI_USER` | user OCID |
+| `OCI_CLI_TENANCY` | tenancy OCID (also used as the compartment) |
+| `OCI_CLI_FINGERPRINT` | API key fingerprint |
+| `OCI_CLI_KEY_CONTENT` | full contents of the downloaded private key `.pem` |
+| `OCI_CLI_REGION` | `ap-mumbai-1` |
+| `PWIS_SSH_PUBLIC_KEY` | contents of `~/.ssh/pwis.pub` |
+
+Then Actions → **OCI launch** → *Run workflow* with `micro-work`, and again with `micro-personal`. Each VM lands in the existing `pwis-public-subnet` with a public IP and Ubuntu 24.04. The run summary says *Created*, *already exists* or *out of capacity*.
+
+The same workflow runs every 15 minutes with target `a1` until `pwis-server` exists, and opens an issue when it succeeds (you get the GitHub email). Optional repo variables: `A1_OCPUS` / `A1_MEMORY_GB` (default 1 / 6), and `OCI_RETRY_ENABLED=false` to stop retrying. GitHub pauses scheduled workflows in a public repo after 60 days without commits; re-enable it from the Actions tab if that happens.
+
+The workflow logs are public, so the script prints no OCIDs or IPs.
+
+## 3. Set up each VM
 
 ```sh
-git clone https://github.com/DanShinde/pwis.git ~/pwis
+ssh -i ~/.ssh/pwis ubuntu@<public-ip>
+git clone https://github.com/DanShinde/pwis.git ~/pwis && cd ~/pwis
+cp .env.example .env && nano .env      # PWIS_PROFILE, DATABASE_URL, tunnel token, R2, BACKUP_PASSPHRASE
+VAULT_TOKEN=<MyVault fine-grained PAT> ./scripts/setup-micro.sh
+exit                                    # log in again once so the docker group applies
+ssh -i ~/.ssh/pwis ubuntu@<public-ip>
 cd ~/pwis
-cp .env.example .env
-chmod 600 .env
-# Edit .env: set PWIS_DOMAIN, ACME_EMAIL and replace every change-me with `openssl rand -hex 24`
 docker compose up -d
+./scripts/db-migrate.sh
 ./scripts/health.sh
 ```
 
-Caddy gets a Let's Encrypt certificate on first start, which needs ports 80 and 443 reachable from the internet. `docker compose logs caddy` shows progress.
+`setup-micro.sh` sets the time zone, adds 2 GB swap, installs Docker from Docker's apt repository, makes a sparse MyVault checkout (work: everything except `Personal/`; personal: `Personal/` only) and schedules the nightly backup. It is safe to run again.
 
-The Postgres init script runs **only on the first start** with an empty volume. To change a database password later, use `ALTER ROLE` inside Postgres and update `.env`. Editing `.env` alone changes nothing.
+Oracle's Ubuntu images only allow SSH inbound. With the tunnel, nothing else needs opening; you can remove the 443 rule from the security list.
 
-## What runs
+## 4. Backups and restore
+
+`scripts/backup-r2.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.
+
+Restore on a fresh VM: run steps 3 up to `docker compose up -d`, download the latest archive from R2, then:
+
+```sh
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in pwis-*.tar.enc | tar -x
+docker run --rm -i -e DATABASE_URL postgres:18.7-alpine3.25 sh -c 'pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL"' < db.dump
+```
+
+Volume archives in `volumes/` are restored with `tar -xzf` into the matching Docker volume.
+
+## Risks to know
+
+- **1 GB RAM** is Hermes' minimum. Browser tools stay off on Micro hosts; swap absorbs spikes.
+- **Idle reclaim:** Oracle may reclaim Always Free VMs whose CPU and network both stay under 20% (95th percentile) for 7 days. The nightly backup plus steps 2–3 rebuild a host in minutes.
+- **Neon** suspends compute after 5 idle minutes; the first query after that waits about a second. Data is in Singapore.
+
+## Local profile (local server or A1)
+
+`docker compose --profile local up -d` adds Postgres (with pgvector, both `pwis_work` and `pwis_personal`, one role each) and Caddy with Let's Encrypt. Set the commented local variables in `.env` first. The Postgres init script runs only on the first start with an empty volume.
 
 | Service | Image | Memory limit | Ports |
 | --- | --- | --- | --- |
-| caddy | `caddy:2.11.9-alpine` | 64 MB | 80, 443 (tcp + udp) |
-| postgres | `postgres:18.7-alpine3.25` | 768 MB | none; internal `db` network only |
-
-Postgres holds two databases, `pwis_work` and `pwis_personal`. Each is owned by its own role, and neither role can connect to the other's database. `scripts/health.sh` checks this.
-
-Logs rotate at 10 MB × 3 files per container.
-
-## Validation (Phase 3 gate)
-
-- `./scripts/health.sh` exits 0.
-- `https://<PWIS_DOMAIN>/health` returns `ok` with a valid certificate.
-- After `sudo reboot`, both containers come back healthy and the databases still exist.
-- From another machine, `nmap -Pn <public-ip>` shows only 22, 80 and 443 open.
-
-## Local test
-
-Set `PWIS_DOMAIN=localhost` in `.env`. Caddy then uses its own internal CA, and the HTTPS check in `health.sh` is skipped. Test with `curl -k https://localhost/health`.
+| cloudflared | `cloudflare/cloudflared:2026.12.0` | 64 MB | none |
+| postgres (local) | `pgvector/pgvector:1.0.0-pg18` | 768 MB | none; internal `db` network |
+| caddy (local) | `caddy:2.11.9-alpine` | 64 MB | 80, 443 |
