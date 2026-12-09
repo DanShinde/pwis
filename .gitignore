@@ -1,0 +1,9 @@
+.env
+*.env
+!.env.example
+*.pem
+*.key
+id_*
+__pycache__/
+node_modules/
+backups/

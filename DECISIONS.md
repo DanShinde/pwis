@@ -1,0 +1,42 @@
+# Decisions
+
+Living plan: https://claude.ai/artifact/1orcYU7Y7UUjisGPRCLckG
+
+## Locked (from the master prompt)
+
+Single host · Docker Compose · Oracle Cloud Always Free (Mumbai, A1 ARM64) · PostgreSQL · MyVault as knowledge source · separate work/personal · hybrid transcription · Windows connector · Android client · future local-server migration.
+
+## Decided 2026-12-09
+
+| # | Topic | Decision | By |
+| --- | --- | --- | --- |
+| 1 | Codebase | New repo `pwis`, rebuilt from scratch; the Obsitant repo is out of scope | Dan |
+| 2 | Obsitant | Runs unchanged until PWIS covers chat and capture, then is retired | Dan |
+| 3 | Work/personal | One vault: existing content = work, new `Personal/` folder = personal | Dan |
+| 4 | Backend shape | Two separate Hermes containers (profiles in one container share the filesystem). Slim Django API for auth, audit, devices, files and transcripts. Hermes cron for scheduling. Redis + Celery deferred until needed | Claude |
+| 5 | Android | Telegram bot per profile first (Hermes gateway, voice notes); PWA in this repo later | Claude |
+| 6 | Models | Primary: Nemotron 3.5 Super VL on build.nvidia.com (Hermes provider `nvidia`, free key). Fallbacks: Nemotron 3 Ultra `:free` on OpenRouter, then Gemini Flash free tier. Nothing paid. Details: project file `pwis/free-models.md` | Dan |
+| 7 | Domain | Dan's existing domain, a subdomain on free Cloudflare DNS, Caddy + Let's Encrypt | Dan / Claude |
+| 8 | Windows connector v1 | Heartbeat, local whisper.cpp transcription, allowlisted file ops in `E:\Vault` | Claude |
+| 9 | Sparky / OneDesigner | Not carried into PWIS | Dan |
+| 10 | Database | PostgreSQL in Docker on the VM (Oracle's free managed DB is Oracle DB, not Postgres) | Coordinator |
+| 11 | Groq + transcription | Groq is used for speech-to-text only (Whisper v3 turbo, free tier). Its free 8K tokens/min is smaller than one Hermes request, so it can't run the agent. Groq doesn't train on API data. Local path: whisper.cpp on Windows. Nothing heavy on the 6 GB VM | Dan / Claude |
+
+## Caveats
+
+- The NVIDIA free tier is officially for evaluation, not production, and NVIDIA may use submitted content. Keep the Gemini fallback, and keep people-rating sections out of every model context.
+- One vault repo means one Git token can read both sides. The split is enforced by sparse checkouts and a pre-push path check. Move `Personal/` into its own repo for full separation.
+
+## Lessons carried over from Obsitant
+
+| Lesson | PWIS rule |
+| --- | --- |
+| A floating model alias moved to a 20 req/day model | Pin model IDs, use a fallback chain, fail fast on daily-quota errors |
+| Confirm taps wrote the same task 3× | Idempotent writes, one confirm for chat-queued writes |
+| Open endpoints were the first fix needed | Fail-closed auth from day one |
+| Web Speech dictation duplicated text on Android | Record audio and transcribe server-side or locally |
+| Switching embedding providers silently broke search | Store provider/model per vector, alert on drift |
+| People-note ratings were embedded | Exclude rating sections from indexes and model context |
+| 3,700-line `index.ts`, 2,000-line `App.jsx` | Small modules per domain |
+| Vault conventions work (daily template, Tasks emoji, Git as truth) | Keep them; write through Git commits |
+| Offline capture queue + confirm card worked well | Carry both into the PWA |
