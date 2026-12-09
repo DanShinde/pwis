@@ -72,8 +72,45 @@ services:
       start_period: 30s
     logging: *logging
 
+  # ---- Phase 4: two isolated Hermes Agents -----------------------------------
+  # Separate containers, data dirs, env files, Telegram bots and networks.
+  # Hermes profiles inside one container share a filesystem, so they are not
+  # used as the isolation boundary.
+  hermes-work:
+    <<: &hermes
+      image: nousresearch/hermes-agent:v1.0.0@sha256:0e964bd756f03328d591d12e5457259fdc494f014defc800dfe36798f9d392a8
+      command: ["gateway", "run"]
+      restart: unless-stopped
+      mem_limit: 1g
+      shm_size: 64m
+      logging: *logging
+      healthcheck:
+        test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8642/health"]
+        interval: 30s
+        timeout: 5s
+        retries: 3
+        start_period: 90s
+    env_file: [./secrets/hermes-work.env]
+    environment: &hermes_env
+      HERMES_UID: ${HOST_UID:-1000}
+      HERMES_GID: ${HOST_GID:-1000}
+      TZ: Asia/Kolkata
+    volumes:
+      - ./data/hermes-work:/opt/data
+    networks: [egress_work, net_work]
+
+  hermes-personal:
+    <<: *hermes
+    env_file: [./secrets/hermes-personal.env]
+    environment: *hermes_env
+    volumes:
+      - ./data/hermes-personal:/opt/data
+    networks: [egress_personal, net_personal]
+
 networks:
   edge: {}                  # Caddy only; needs internet for Let's Encrypt
+  egress_work: {}           # hermes-work only: outbound to model APIs + Telegram
+  egress_personal: {}       # hermes-personal only: same, kept separate
   db:
     internal: true          # no route out; only services that need Postgres join it
   net_work:

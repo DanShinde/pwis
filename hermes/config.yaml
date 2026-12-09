@@ -1,0 +1,41 @@
+# PWIS Hermes config template (no secrets).
+# scripts/hermes-init.sh copies this into each profile's data dir on first run:
+#   data/hermes-work/config.yaml and data/hermes-personal/config.yaml.
+# After that, each profile's copy is its own: Hermes may migrate it and you can
+# edit it per profile. Keys come from secrets/hermes-<profile>.env.
+
+model:
+  provider: "nvidia"
+  default: "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
+# Tried in order when the primary fails (429, 5xx, auth, 404). Entries without
+# a key in the profile's env file are skipped. Verify with: hermes fallback check
+fallback_providers:
+  - provider: "openrouter"
+    model: "nvidia/nemotron-3-ultra-550b-a55b:free"
+  - provider: "gemini"
+    model: "gemini-3.8-flash"   # confirm the exact id with `hermes model` on first run
+
+# The agent works inside its own vault checkout only.
+terminal:
+  backend: "local"
+  cwd: "/opt/data/workspace/vault"
+  home_mode: "profile"
+  timeout: 180
+
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+
+# Telegram without the headless browser (needs ~2 GB RAM and 1 GB shm, too much
+# for the 6 GB VM) and without image generation.
+platform_toolsets:
+  telegram: [terminal, file, web, vision, skills, todo, cronjob, messaging, tts]
+
+# Voice notes: Groq Whisper (free tier, no training on API data). GROQ_API_KEY in env.
+stt:
+  enabled: true
+  provider: "groq"
+  language: "en"
+  groq:
+    model: "whisper-large-v3-turbo"
