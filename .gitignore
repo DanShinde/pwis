@@ -7,3 +7,7 @@ id_*
 __pycache__/
 node_modules/
 backups/
+
+# Runtime data and secrets (Phase 4)
+data/
+secrets/

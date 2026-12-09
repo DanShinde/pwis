@@ -10,7 +10,7 @@ ok()  { printf '  OK   %s\n' "$1"; }
 bad() { printf '  FAIL %s\n' "$1"; fail=1; }
 
 echo "Containers"
-for svc in caddy postgres; do
+for svc in caddy postgres hermes-work hermes-personal; do
   state=$(docker compose ps --format '{{.Health}}' "$svc" 2>/dev/null)
   if [ "$state" = "healthy" ]; then ok "$svc healthy"; else bad "$svc: ${state:-not running}"; fi
 done
@@ -45,6 +45,18 @@ check_allowed pwis_work     "${PWIS_WORK_DB_PASSWORD:-}"     pwis_work
 check_allowed pwis_personal "${PWIS_PERSONAL_DB_PASSWORD:-}" pwis_personal
 check_denied  pwis_work     "${PWIS_WORK_DB_PASSWORD:-}"     pwis_personal
 check_denied  pwis_personal "${PWIS_PERSONAL_DB_PASSWORD:-}" pwis_work
+
+echo "Hermes isolation"
+if docker compose exec -T hermes-work sh -c 'curl -s -m 5 http://hermes-personal:8642/health' >/dev/null 2>&1; then
+  bad "hermes-work can reach hermes-personal"
+else
+  ok "hermes-work cannot reach hermes-personal"
+fi
+if [ -n "$(docker compose exec -T hermes-work sh -c 'find /opt/data/workspace/vault/Personal -type f 2>/dev/null | head -1')" ]; then
+  bad "files under Personal/ exist in the work vault checkout"
+else
+  ok "work vault checkout has no Personal/ files"
+fi
 
 echo "Exposure"
 pg_container=$(docker compose ps -q postgres 2>/dev/null)

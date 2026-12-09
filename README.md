@@ -6,7 +6,7 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 3: the core Compose stack (Caddy + PostgreSQL) is written and tested locally. It isn't deployed yet because the Oracle VM is still being provisioned. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phases 3–4 are written and tested locally: the core Compose stack (Caddy + PostgreSQL) and two isolated Hermes Agents (work + personal) with Telegram, Nemotron and Groq voice notes. Nothing is deployed yet, because the Oracle VM is still being provisioned. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
@@ -33,15 +33,17 @@ docker-compose.yml   core stack (Caddy, Postgres; more services per phase)
 caddy/               Caddyfile
 postgres/init/       first-start script: pwis_work + pwis_personal, one role each
 scripts/health.sh    health, isolation and exposure checks
+scripts/hermes-init.sh  creates the two Hermes data dirs + env files
+scripts/vault-sync.sh   host-side MyVault sparse checkouts + scoped commit/push
+hermes/              Hermes config template + SOUL.md per profile (no secrets)
 docs/DEPLOYMENT.md   how to bring the stack up
 api/                 Django REST API (Phase 5, planned)
-hermes/              Hermes configs per profile, no secrets (Phase 4, planned)
 connector/           Windows connector (Phase 8, planned)
 ```
 
 ## Quick start
 
-See `docs/DEPLOYMENT.md`. In short: `cp .env.example .env`, fill it in, `docker compose up -d`, `./scripts/health.sh`.
+See `docs/DEPLOYMENT.md`. In short: `cp .env.example .env`, run `scripts/hermes-init.sh`, fill in `.env` and `secrets/`, run `scripts/vault-sync.sh init`, then `docker compose up -d` and `./scripts/health.sh`.
 
 ## Rules
 
