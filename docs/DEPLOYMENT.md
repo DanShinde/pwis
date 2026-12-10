@@ -40,7 +40,35 @@ The same workflow runs every 15 minutes with target `a1` until `pwis-server` exi
 
 The workflow logs are public, so the script prints no OCIDs or IPs.
 
-## 3. Set up each VM
+## 3. Keys in GitHub, then deploy (recommended)
+
+All keys live in GitHub secrets; the **Deploy host** workflow writes each VM's `.env` from them, so no key is typed on a VM. Check model keys first with Actions → **Check keys** → *Run workflow* (one tiny request per key; prints pass/fail only).
+
+Repository secrets (Settings → Secrets and variables → Actions), shared by both hosts:
+
+| Secret | Value |
+| --- | --- |
+| `NVIDIA_API_KEY` | build.nvidia.com key (required) |
+| `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` | optional fallbacks and voice transcription |
+| `TELEGRAM_ALLOWED_USERS` | your numeric Telegram user id |
+| `PWIS_SSH_PRIVATE_KEY` | contents of `~/.ssh/pwis` (pair of `PWIS_SSH_PUBLIC_KEY`) |
+| `VAULT_TOKEN` | fine-grained PAT, contents read/write on MyVault only |
+| `R2_ACCOUNT_ID` | Cloudflare account id |
+
+Then Settings → Environments → create `work` and `personal`, each with:
+
+| Environment secret | Value |
+| --- | --- |
+| `PWIS_HOST` | that VM's public IP |
+| `DATABASE_URL` | that profile's Neon pooled connection string |
+| `TELEGRAM_BOT_TOKEN` | that profile's bot |
+| `CLOUDFLARE_TUNNEL_TOKEN` | that profile's tunnel |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | token scoped to that profile's bucket |
+| `BACKUP_PASSPHRASE` | `openssl rand -hex 32`; keep a copy offline |
+
+Actions → **Deploy host** → *Run workflow* → `work`, then `personal`. It clones or updates the repo on the VM, writes `.env`, runs `setup-micro.sh`, starts the stack, applies migrations and posts `health.sh` output in the run summary. Run it again after any change to main or to a secret.
+
+## 3b. Manual alternative: set up a VM by hand
 
 ```sh
 ssh -i ~/.ssh/pwis ubuntu@<public-ip>

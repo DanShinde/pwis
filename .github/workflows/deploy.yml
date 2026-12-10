@@ -1,0 +1,116 @@
+name: Deploy host
+
+# Manual: Actions > Deploy host > Run workflow, pick a profile.
+# Writes that VM's .env from GitHub secrets, pulls main, and (re)starts the stack.
+#
+# Secrets layout:
+#   Repository secrets (shared): NVIDIA_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY,
+#     GROQ_API_KEY, PWIS_SSH_PRIVATE_KEY, VAULT_TOKEN, R2_ACCOUNT_ID, TELEGRAM_ALLOWED_USERS
+#   Environment secrets, one GitHub Environment per profile ("work", "personal"):
+#     PWIS_HOST (VM public IP), DATABASE_URL, TELEGRAM_BOT_TOKEN, CLOUDFLARE_TUNNEL_TOKEN,
+#     R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, BACKUP_PASSPHRASE
+#   An environment secret wins over a repository secret of the same name, so a
+#   profile can also get its own model key.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Which host to deploy
+        type: choice
+        options: [work, personal]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.profile }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.profile }}
+    env:
+      PROFILE: ${{ inputs.profile }}
+      PWIS_HOST: ${{ secrets.PWIS_HOST }}
+    steps:
+      - name: Check required secrets
+        env:
+          SSH_KEY: ${{ secrets.PWIS_SSH_PRIVATE_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+        run: |
+          missing=""
+          for v in PWIS_HOST SSH_KEY NVIDIA_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS DATABASE_URL CLOUDFLARE_TUNNEL_TOKEN VAULT_TOKEN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "Missing for profile $PROFILE:$missing" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+
+      - name: Write .env
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+        run: |
+          umask 077
+          {
+            echo "PWIS_PROFILE=$PROFILE"
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "CLOUDFLARE_TUNNEL_TOKEN=$CLOUDFLARE_TUNNEL_TOKEN"
+            echo "R2_ACCOUNT_ID=$R2_ACCOUNT_ID"
+            echo "R2_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID"
+            echo "R2_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY"
+            echo "R2_BUCKET=pwis-$PROFILE"
+            echo "BACKUP_PASSPHRASE=$BACKUP_PASSPHRASE"
+            echo "NVIDIA_API_KEY=$NVIDIA_API_KEY"
+            echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
+            echo "GEMINI_API_KEY=$GEMINI_API_KEY"
+            echo "GROQ_API_KEY=$GROQ_API_KEY"
+            echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
+            echo "TELEGRAM_ALLOWED_USERS=$TELEGRAM_ALLOWED_USERS"
+            echo "HERMES_UID=1000"
+            echo "VAULT_REPO=https://github.com/DanShinde/MyVault.git"
+            echo "VAULT_DIR=/srv/pwis/vault"
+          } > "$RUNNER_TEMP/pwis.env"
+
+      - name: SSH setup
+        env:
+          SSH_KEY: ${{ secrets.PWIS_SSH_PRIVATE_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/pwis && chmod 600 ~/.ssh/pwis
+          ssh-keyscan -T 15 -t ed25519 "$PWIS_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          echo "::add-mask::$PWIS_HOST"
+
+      - name: Deploy
+        env:
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+        run: |
+          ssh_() { ssh -i ~/.ssh/pwis -o BatchMode=yes "ubuntu@$PWIS_HOST" "$@"; }
+          ssh_ 'test -d ~/pwis/.git || git clone -q https://github.com/DanShinde/pwis.git ~/pwis; cd ~/pwis && git fetch -q origin main && git reset -q --hard origin/main'
+          scp -q -i ~/.ssh/pwis -o BatchMode=yes "$RUNNER_TEMP/pwis.env" "ubuntu@$PWIS_HOST:pwis/.env"
+          printf '%s' "$VAULT_TOKEN" | ssh_ 'cd ~/pwis && chmod 600 .env && VAULT_TOKEN=$(cat) ./scripts/setup-micro.sh'
+          # Fresh login so a newly added docker group applies.
+          ssh_ 'cd ~/pwis && docker compose pull -q && docker compose up -d --remove-orphans && ./scripts/db-migrate.sh'
+          sleep 30
+          ssh_ 'cd ~/pwis && ./scripts/health.sh' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up
+        if: always()
+        run: rm -f ~/.ssh/pwis "$RUNNER_TEMP/pwis.env"
