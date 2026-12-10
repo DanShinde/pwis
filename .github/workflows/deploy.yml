@@ -9,7 +9,8 @@ name: Deploy host
 #     BACKUP_S3_ENDPOINT, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY
 #   Environment secrets, one GitHub Environment per profile ("work", "personal"):
 #     PWIS_HOST (VM public IP), TELEGRAM_BOT_TOKEN; later DATABASE_URL, BACKUP_PASSPHRASE,
-#     PWIS_DOMAIN (turns on Caddy HTTPS), CLOUDFLARE_TUNNEL_TOKEN (all optional for a first deploy)
+#     PWIS_DOMAIN (turns on Caddy HTTPS), HERMES_API_KEY (turns on Hermes' API for the web app),
+#     CLOUDFLARE_TUNNEL_TOKEN (all optional for a first deploy)
 #   An environment secret wins over a repository secret of the same name, so a
 #   profile can also get its own model key.
 on:
@@ -44,6 +45,7 @@ jobs:
           TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
           VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
         run: |
           missing=""
@@ -54,7 +56,7 @@ jobs:
             echo "Missing for profile $PROFILE:$missing" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
           fi
           # Optional for a first deploy; the bot runs without them and they are added later.
-          for v in DATABASE_URL CLOUDFLARE_TUNNEL_TOKEN; do
+          for v in DATABASE_URL CLOUDFLARE_TUNNEL_TOKEN HERMES_API_KEY; do
             [ -n "${!v}" ] || echo "Not set yet (optional): $v" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
@@ -73,6 +75,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
         run: |
           umask 077
           {
@@ -91,6 +94,7 @@ jobs:
             echo "GROQ_API_KEY=$GROQ_API_KEY"
             echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
             echo "TELEGRAM_ALLOWED_USERS=$TELEGRAM_ALLOWED_USERS"
+            echo "HERMES_API_KEY=$HERMES_API_KEY"
             echo "HERMES_UID=1000"
             echo "VAULT_REPO=https://github.com/DanShinde/MyVault.git"
             echo "VAULT_DIR=/srv/pwis/vault"

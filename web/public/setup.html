@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04070d">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Set up sign-in · PWIS</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/setup.js"></script>
+</head>
+<body class="gate">
+<main class="gate-card wide">
+  <div class="gate-head">
+    <h1>Set up sign-in</h1>
+    <p class="muted">Everything here is worked out in this browser. Nothing you type is sent anywhere. Do this once for each profile, with a different password for each.</p>
+  </div>
+
+  <form id="make" class="setup-step gate-form">
+    <h2>1. Pick a profile and a password</h2>
+    <div class="row-btns" role="radiogroup" aria-label="Profile">
+      <label><span><input type="radio" name="profile" value="work" checked> Work</span></label>
+      <label><span><input type="radio" name="profile" value="personal"> Personal</span></label>
+    </div>
+    <label>Password (12+ characters)
+      <input id="pw1" type="password" autocomplete="new-password" minlength="12" required>
+    </label>
+    <label>Same password again
+      <input id="pw2" type="password" autocomplete="new-password" minlength="12" required>
+    </label>
+    <p id="err" class="gate-err" role="alert" hidden></p>
+    <button id="go" class="gate-btn" type="submit">Create sign-in keys</button>
+  </form>
+
+  <section id="step2" class="setup-step" hidden>
+    <h2>2. Add it to your authenticator app</h2>
+    <p class="muted">On your phone, tap the button. On a PC, open Google Authenticator, Microsoft Authenticator or similar, choose <i>Enter a setup key</i>, and type the key.</p>
+    <div class="row-btns"><a id="otpauth" class="gate-btn link-btn">Add to authenticator app</a></div>
+    <div class="out"><b>Setup key</b><code id="key"></code></div>
+    <form id="test" class="gate-form">
+      <label>Type the 6-digit code the app shows, to check it works
+        <input id="code" class="code" inputmode="numeric" maxlength="7" autocomplete="one-time-code">
+      </label>
+      <p id="test-out" class="small" role="status"></p>
+    </form>
+  </section>
+
+  <section id="step3" class="setup-step" hidden>
+    <h2>3. Save these as GitHub secrets</h2>
+    <p class="muted">GitHub → the <b>pwis</b> repo → Settings → Environments → <b id="env-name">work</b> → Add environment secret. Add all three, then run <b>Actions → Web app</b>. They are not stored anywhere else, so close this page when you're done.</p>
+    <div class="out"><b>WEB_PASSWORD_HASH</b><code id="o-hash"></code></div>
+    <div class="out"><b>WEB_TOTP_SECRET</b><code id="o-totp"></code></div>
+    <div class="out"><b>WEB_SESSION_SECRET</b><code id="o-session"></code></div>
+    <button id="copy-all" class="gate-btn ghost" type="button">Copy all three</button>
+  </section>
+</main>
+</body>
+</html>

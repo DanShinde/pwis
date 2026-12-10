@@ -67,6 +67,7 @@ Then Settings → Environments → create `work` and `personal`, each with:
 | `TELEGRAM_BOT_TOKEN` | that profile's bot |
 | `PWIS_DOMAIN` | optional: that host's web hostname, e.g. `work-api.<domain>` |
 | `BACKUP_PASSPHRASE` | `openssl rand -hex 32`; keep a copy offline |
+| `HERMES_API_KEY` | optional: turns on Hermes' API for the web app (§4) |
 
 Actions → **Deploy host** → *Run workflow* → `work`, then `personal`. It clones or updates the repo on the VM, writes `.env`, runs `setup-micro.sh`, starts the stack, applies migrations and posts `health.sh` output in the run summary. Run it again after any change to main or to a secret.
 
@@ -91,7 +92,29 @@ docker compose up -d
 
 Oracle's Ubuntu images only allow SSH inbound. When `PWIS_DOMAIN` is set, `setup-micro.sh` opens 443 in the host firewall for Caddy (the OCI security list already allows 443). Port 80 stays closed: Caddy proves the domain over 443 (TLS-ALPN).
 
-## 4. Backups and restore
+## 4. Web app (PWA)
+
+The web app in `web/` is deployed once per profile to Cloudflare Pages (free, no card). Each copy has its own sign-in and reaches only its own Hermes, through that host's Caddy address. Do these steps once per profile, using `work` / `personal` in every name. Never reuse a password, key or secret across the two.
+
+1. **Turn on Hermes' API.** Run `openssl rand -hex 32` (Hermes needs 16+ characters) and add the result as `HERMES_API_KEY` in the profile's GitHub Environment. Check that `PWIS_DOMAIN` is set there too (e.g. `work-api.<domain>`, see §1 step 3), then run **Deploy host** again. Caddy then serves `https://work-api.<domain>`, and Hermes checks its key on every call.
+2. **Make the sign-in secrets.** Open `https://pwis-work.pages.dev/setup` (or run `cd web && npm run dev` and open `http://localhost:8787/setup` before the first deploy). Pick the profile, type a password, and add the code to your authenticator app (Google Authenticator, Microsoft Authenticator or similar). The page works everything out in your browser and shows three values.
+3. **GitHub secrets.**
+
+   | Where | Secret | Value |
+   | --- | --- | --- |
+   | Repository | `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens → *Create* → custom token with *Account → Cloudflare Pages → Edit* |
+   | Repository | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → *Account home* → account id |
+   | Environment | `WEB_PASSWORD_HASH`, `WEB_TOTP_SECRET`, `WEB_SESSION_SECRET` | from step 2 |
+   | Environment | `HERMES_API_KEY`, `PWIS_DOMAIN` | from step 1 (already there) |
+   | Environment | `OTHER_PROFILE_URL` | optional: the other profile's site, for the Work / Personal switch |
+
+   `GROQ_API_KEY` (already a repository secret) turns on voice notes.
+4. **Deploy.** Actions → **Web app** → *Run workflow*. It also runs on every push to `main` that touches `web/`. It creates the Pages projects `pwis-work` and `pwis-personal` if they are missing, sets each project's settings from its own environment, and deploys. The sites are `https://pwis-work.pages.dev` and `https://pwis-personal.pages.dev`. You can add your own hostname under the Pages project → *Custom domains*.
+5. **Install.** Open the site on your phone, sign in with the password and the current code, then *Add to Home screen* (Android Chrome: menu → *Install app*). The two profiles are separate apps; install both if you want both.
+
+The app fails closed: if any of the three `WEB_*` secrets is missing, it serves nothing but the sign-in and setup pages. Five wrong tries lock sign-in for 15 minutes. Changing `WEB_SESSION_SECRET` signs out every device. Changing the password or authenticator means running step 2 again.
+
+## 5. Backups and restore
 
 `scripts/backup.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.
 
