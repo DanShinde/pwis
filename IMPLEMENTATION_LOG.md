@@ -2,6 +2,24 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-10 — Railway bridge for the work bot
+
+PHASE: Hosting
+STATUS: In Progress (built and tested locally; waits on a Railway account, the `pwis-work` service + volume and the RAILWAY_TOKEN secret)
+
+ACTIONS PERFORMED
+- Oracle Mumbai out of capacity for A1 and E2.1.Micro (2026-12-10). Researched no-card hosts again; Railway Free is the only always-on option that fits one bot (DECISIONS 15).
+- `deploy/railway/`: single-container image (Hermes v1.0.0 + `hermes/`) and a start-up script that seeds config/SOUL and sparse-clones the profile's side of MyVault into the volume.
+- `.github/workflows/railway.yml`: copies secrets into the service variables through Railway's API (project token), then `railway up`.
+- `docs/RAILWAY.md`: setup and limits.
+
+EVIDENCE
+- Image built; container started with a test vault: config + SOUL seeded (owned by the Hermes user), work clone has `Work/` and no `Personal/`, personal clone has only `Personal/`; restart fast-forwards instead of re-cloning; idle memory 252 MiB.
+- actionlint clean.
+
+COST: none (Railway Free credit only; no card).
+NEXT: Dan creates the Railway service + token; run `Deploy to Railway` for work.
+
 ## 2026-12-10 — Web app (PWA), first version
 
 PHASE: Clients (web)

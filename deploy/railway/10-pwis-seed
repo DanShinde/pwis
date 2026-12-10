@@ -1,0 +1,54 @@
+#!/command/with-contenv sh
+# Runs once at container start, after the image's own setup scripts.
+# 1. Copies the profile's config and SOUL into the data volume.
+# 2. Clones (first start) or fast-forwards the profile's side of MyVault into /opt/data/vault.
+set -eu
+: "${PWIS_PROFILE:?set PWIS_PROFILE to work or personal}"
+case "$PWIS_PROFILE" in work|personal) ;; *) echo "pwis-seed: PWIS_PROFILE must be work or personal"; exit 1 ;; esac
+
+DATA=/opt/data
+OWNER="${HERMES_UID:-10000}:${HERMES_GID:-10000}"
+SRC=/opt/pwis/hermes
+
+cp "$SRC/config.yaml" "$DATA/config.yaml"
+cp "$SRC/SOUL.$PWIS_PROFILE.md" "$DATA/SOUL.md"
+chown "$OWNER" "$DATA/config.yaml" "$DATA/SOUL.md"
+echo "pwis-seed: config and SOUL for $PWIS_PROFILE in place"
+
+VAULT="$DATA/vault"
+REPO="${VAULT_REPO:-https://github.com/DanShinde/MyVault.git}"
+CREDS="$DATA/.pwis-vault-credentials"
+if [ -z "${VAULT_TOKEN:-}" ]; then
+  echo "pwis-seed: VAULT_TOKEN not set, skipping the vault"
+  exit 0
+fi
+host=$(printf '%s' "$REPO" | sed -E 's#https://([^/]+)/.*#\1#')
+( umask 077; printf 'https://x-access-token:%s@%s\n' "$VAULT_TOKEN" "$host" > "$CREDS" )
+chown "$OWNER" "$CREDS"
+
+g() { git -c safe.directory="$VAULT" -C "$VAULT" "$@"; }
+if [ ! -d "$VAULT/.git" ]; then
+  mkdir -p "$VAULT"
+  g init -q
+  g remote add origin "$REPO"
+  g config credential.helper "store --file=$CREDS"
+  g config user.name "pwis-$PWIS_PROFILE"
+  g config user.email "pwis-$PWIS_PROFILE@users.noreply.github.com"
+  g sparse-checkout init --no-cone
+  if [ "$PWIS_PROFILE" = work ]; then
+    g sparse-checkout set --no-cone '/*' '!/Personal/'
+  else
+    g sparse-checkout set --no-cone '/Personal/'
+  fi
+  g fetch -q --depth 1 --filter=blob:none origin
+  branch=$(g ls-remote --symref origin HEAD | sed -n 's#^ref: refs/heads/\([^[:space:]]*\).*#\1#p')
+  g checkout -q -b "$branch" "origin/$branch"
+  echo "pwis-seed: vault cloned (branch $branch)"
+else
+  g pull -q --ff-only || echo "pwis-seed: vault pull skipped (local changes or diverged); Hermes will sync"
+fi
+if [ "$PWIS_PROFILE" = work ] && [ -e "$VAULT/Personal" ]; then
+  echo "pwis-seed: ERROR Personal/ is present in the work checkout"; exit 1
+fi
+chown -R "$OWNER" "$VAULT"
+du -sh "$VAULT" 2>/dev/null | sed 's/^/pwis-seed: vault size /'

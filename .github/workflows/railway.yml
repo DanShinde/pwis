@@ -1,0 +1,107 @@
+name: Deploy to Railway
+
+# Manual: Actions > Deploy to Railway > Run workflow, pick a profile.
+# Bridge host while Oracle has no capacity: runs one profile as a single container
+# (deploy/railway/Dockerfile) on Railway's Free plan. See docs/RAILWAY.md.
+#
+# One-time setup in Railway (Dan): an empty service named pwis-work (or pwis-personal)
+# with a volume mounted at /opt/data, and a project token saved here as the
+# repository secret RAILWAY_TOKEN.
+#
+# This workflow copies the bot's settings from GitHub secrets into the Railway
+# service's variables (same names as "Deploy host"), then uploads the repo and
+# Railway builds and starts it.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Which bot to deploy
+        type: choice
+        options: [work, personal]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-${{ inputs.profile }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.profile }}
+    env:
+      PROFILE: ${{ inputs.profile }}
+      SERVICE: pwis-${{ inputs.profile }}
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      API: https://backboard.railway.com/graphql/v2
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check required secrets
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+        run: |
+          missing=""
+          for v in RAILWAY_TOKEN NVIDIA_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then echo "::error::Missing secrets:$missing"; exit 1; fi
+          if [ -z "$VAULT_TOKEN" ]; then echo "::warning::VAULT_TOKEN not set: the bot starts without the vault"; fi
+
+      - name: Sync variables to the Railway service
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+        run: |
+          set -euo pipefail
+          gql() {
+            curl -fsS "$API" -H "Project-Access-Token: $RAILWAY_TOKEN" \
+              -H 'Content-Type: application/json' -d "$1"
+          }
+          ids=$(gql '{"query":"{ projectToken { projectId environmentId } }"}')
+          project=$(jq -r '.data.projectToken.projectId // empty' <<<"$ids")
+          envid=$(jq -r '.data.projectToken.environmentId // empty' <<<"$ids")
+          if [ -z "$project" ]; then
+            echo "::error::RAILWAY_TOKEN was refused. Create a project token in Railway (Project settings > Tokens)."
+            jq -c '.errors // empty' <<<"$ids"; exit 1
+          fi
+          services=$(gql "$(jq -nc --arg id "$project" \
+            '{query:"query($id:String!){ project(id:$id){ services { edges { node { id name } } } } }",variables:{id:$id}}')")
+          service=$(jq -r --arg n "$SERVICE" '.data.project.services.edges[].node | select(.name==$n) | .id' <<<"$services")
+          if [ -z "$service" ]; then
+            echo "::error::No Railway service named $SERVICE in this project. Create it (Empty service) and add a volume at /opt/data."
+            exit 1
+          fi
+          # Only names with a value are sent, so an unset optional key never blanks one set in Railway.
+          vars=$(jq -nc --arg profile "$PROFILE" '
+            {PWIS_PROFILE:$profile,
+             RAILWAY_DOCKERFILE_PATH:"deploy/railway/Dockerfile",
+             HERMES_TIMEZONE:"Asia/Kolkata",
+             NVIDIA_API_KEY:env.NVIDIA_API_KEY, OPENROUTER_API_KEY:env.OPENROUTER_API_KEY,
+             GEMINI_API_KEY:env.GEMINI_API_KEY, GROQ_API_KEY:env.GROQ_API_KEY,
+             TELEGRAM_BOT_TOKEN:env.TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS:env.TELEGRAM_ALLOWED_USERS,
+             VAULT_TOKEN:env.VAULT_TOKEN}
+            | with_entries(select(.value != null and .value != ""))')
+          body=$(jq -nc --arg p "$project" --arg e "$envid" --arg s "$service" --argjson v "$vars" \
+            '{query:"mutation($i:VariableCollectionUpsertInput!){ variableCollectionUpsert(input:$i) }",
+              variables:{i:{projectId:$p,environmentId:$e,serviceId:$s,variables:$v,skipDeploys:true}}}')
+          out=$(gql "$body")
+          if [ "$(jq -r '.data.variableCollectionUpsert // false' <<<"$out")" != true ]; then
+            echo "::error::Railway refused the variables"; jq -c '.errors // empty' <<<"$out"; exit 1
+          fi
+          echo "Synced: $(jq -r 'keys | join(", ")' <<<"$vars")"
+
+      - name: Build and deploy on Railway
+        run: |
+          npm install -g @railway/cli@5.80.2 >/dev/null
+          railway up --service "$SERVICE" --ci
