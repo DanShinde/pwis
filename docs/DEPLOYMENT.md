@@ -42,6 +42,8 @@ The workflow logs are public, so the script prints no OCIDs or IPs.
 
 ## 3. Keys in GitHub, then deploy (recommended)
 
+**Minimum for a first deploy of one bot:** the OCI secrets (step 2), `NVIDIA_API_KEY`, `TELEGRAM_ALLOWED_USERS`, `PWIS_SSH_PRIVATE_KEY`, `VAULT_TOKEN`, and in the profile's environment `PWIS_HOST` and `TELEGRAM_BOT_TOKEN`. Neon, R2 and the tunnel can follow: without them, migrations and backups are skipped and `cloudflared` doesn't start (it runs only with `COMPOSE_PROFILES=tunnel`, which the deploy sets when a tunnel token exists).
+
 All keys live in GitHub secrets; the **Deploy host** workflow writes each VM's `.env` from them, so no key is typed on a VM. Check model keys first with Actions → **Check keys** → *Run workflow* (one tiny request per key; prints pass/fail only).
 
 Repository secrets (Settings → Secrets and variables → Actions), shared by both hosts:

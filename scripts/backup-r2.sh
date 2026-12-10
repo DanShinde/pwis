@@ -6,17 +6,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
-: "${PWIS_PROFILE:?}"; : "${DATABASE_URL:?}"; : "${BACKUP_PASSPHRASE:?}"
-: "${R2_ACCOUNT_ID:?}"; : "${R2_ACCESS_KEY_ID:?}"; : "${R2_SECRET_ACCESS_KEY:?}"; : "${R2_BUCKET:?}"
+: "${PWIS_PROFILE:?}"
+if [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ] || [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+  echo "$(date) backup skipped: R2 keys or BACKUP_PASSPHRASE not set yet"; exit 0
+fi
+: "${R2_BUCKET:?}"
 
 stamp=$(date +%Y%m%d-%H%M)
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
 mkdir "$work/volumes"
 
-echo "dump database"
-docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 \
-  sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner' > "$work/db.dump"
+if [ -n "${DATABASE_URL:-}" ]; then
+  echo "dump database"
+  docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 \
+    sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner' > "$work/db.dump"
+else
+  echo "no DATABASE_URL yet; volumes only"
+  : > "$work/db.dump"
+fi
 
 echo "archive volumes"
 project="pwis-${PWIS_PROFILE}"

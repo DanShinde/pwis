@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
-: "${DATABASE_URL:?DATABASE_URL missing in .env}"
+if [ -z "${DATABASE_URL:-}" ]; then echo "DATABASE_URL not set yet; skipping migrations"; exit 0; fi
 
 for f in db/migrations/*.sql; do
   echo "applying $f"
