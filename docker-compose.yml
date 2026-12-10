@@ -126,8 +126,11 @@ services:
       start_period: 30s
     logging: *logging
 
+  # HTTPS ingress without Cloudflare Zero Trust: Let's Encrypt via TLS-ALPN on 443
+  # (the only port the OCI security list opens). Started with COMPOSE_PROFILES=ingress,
+  # which the deploy sets when PWIS_DOMAIN is set. DNS: an A record (DNS only) to the VM.
   caddy:
-    profiles: [local]
+    profiles: [local, ingress]
     image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
@@ -136,7 +139,6 @@ services:
       - "443:443/udp"
     environment:
       PWIS_DOMAIN: ${PWIS_DOMAIN:-localhost}
-      ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

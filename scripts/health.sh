@@ -18,10 +18,11 @@ echo "Containers"
 local_db=$(docker compose --profile local ps -q postgres 2>/dev/null)
 services=""
 [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && services="cloudflared"
+[ -n "${PWIS_DOMAIN:-}" ] && [ -z "$local_db" ] && services="$services caddy"
 [ -n "$local_db" ] && services="$services caddy postgres"
-[ -z "$services" ] && echo "  skip cloudflared (no tunnel token yet)"
+[ -z "$services" ] && echo "  skip cloudflared and caddy (no tunnel token or PWIS_DOMAIN yet)"
 for svc in $services; do
-  state=$(docker compose --profile local --profile tunnel ps --format '{{.Health}}' "$svc" 2>/dev/null)
+  state=$(docker compose --profile local --profile tunnel --profile ingress ps --format '{{.Health}}' "$svc" 2>/dev/null)
   if [ "$state" = "healthy" ]; then ok "$svc healthy"; else bad "$svc: ${state:-not running}"; fi
 done
 
@@ -48,8 +49,8 @@ elif [ -n "$profile" ] && grep -v '^[[:space:]]*#' .env 2>/dev/null | grep -qiE 
 else
   ok ".env holds no $other-profile names"
 fi
-if [ -z "${R2_ACCESS_KEY_ID:-}" ]; then echo "  skip R2 (not set up yet)"
-elif [ "${R2_BUCKET:-}" = "pwis-$profile" ]; then ok "R2 bucket is pwis-$profile"; else bad "R2_BUCKET is '${R2_BUCKET:-}', expected pwis-$profile"; fi
+if [ -z "${BACKUP_S3_ACCESS_KEY_ID:-}" ]; then echo "  skip backups (object storage not set up yet)"
+elif [ -n "${BACKUP_PASSPHRASE:-}" ]; then ok "backups configured (prefix $profile/, own passphrase)"; else bad "BACKUP_PASSPHRASE missing"; fi
 if [ -n "${VAULT_DIR:-}" ] && [ -d "$VAULT_DIR/.git" ]; then
   if [ "$profile" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
     bad "work vault checkout contains Personal/"

@@ -65,9 +65,20 @@ if [ "$PWIS_PROFILE" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
   echo "ERROR: Personal/ is present in the work checkout"; exit 1
 fi
 
-step "Nightly encrypted backup to R2 (02:30 IST)"
-line="30 2 * * * cd $PWD && ./scripts/backup-r2.sh >> $HOME/pwis-backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'scripts/backup-r2.sh' || true; echo "$line" ) | crontab -
+step "Host firewall (Oracle Ubuntu images allow only SSH inbound)"
+if [ -n "${PWIS_DOMAIN:-}" ]; then
+  if ! sudo iptables -C INPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT 2>/dev/null; then
+    sudo iptables -I INPUT 5 -p tcp --dport 443 -m state --state NEW -j ACCEPT
+    sudo netfilter-persistent save >/dev/null 2>&1 || true
+  fi
+  echo "443/tcp open for Caddy ($PWIS_DOMAIN)"
+else
+  echo "no PWIS_DOMAIN: nothing opened"
+fi
+
+step "Nightly encrypted backup to object storage (02:30 IST)"
+line="30 2 * * * cd $PWD && ./scripts/backup.sh >> $HOME/pwis-backup.log 2>&1"
+( crontab -l 2>/dev/null | grep -v 'scripts/backup.sh' || true; echo "$line" ) | crontab -
 
 step "Done"
 echo "Next: docker compose up -d && ./scripts/db-migrate.sh && ./scripts/health.sh"
