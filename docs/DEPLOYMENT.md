@@ -4,7 +4,7 @@ PWIS runs one profile per host. While Oracle has no A1 capacity in Mumbai, each 
 
 | Piece | Where | Per profile |
 | --- | --- | --- |
-| Hermes + cloudflared | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
+| Hermes (+ optional Caddy) | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
 | Postgres + pgvector | Neon, region `aws-ap-southeast-1` (Singapore) | project `pwis-work` / `pwis-personal` |
 | Embeddings | Cloudflare Workers AI `@cf/baai/bge-base-en-v1.5` (768 dims) | shared account, no stored data |
 | Backups | OCI Object Storage (Always Free 20 GB, S3-compatible, no card) | bucket `pwis-backups`, prefix `work/` or `personal/`, own passphrase |
