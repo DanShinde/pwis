@@ -1,0 +1,78 @@
+name: OCI launch
+
+# Scheduled: keeps trying to create the A1 VM until Oracle has capacity, then stops
+# trying (the script exits early once pwis-server exists).
+# Manual: Actions > OCI launch > Run workflow, to create a Micro VM or try A1 now.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which VM to create
+        type: choice
+        options: [a1, micro-work, micro-personal]
+        default: a1
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: oci-launch
+  cancel-in-progress: false
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Do nothing until the OCI secrets exist, and let the repo variable switch off retries.
+    if: ${{ vars.OCI_RETRY_ENABLED != 'false' }}
+    env:
+      OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+      OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+      SSH_PUBLIC_KEY: ${{ secrets.PWIS_SSH_PUBLIC_KEY }}
+      A1_OCPUS: ${{ vars.A1_OCPUS || '1' }}
+      A1_MEMORY_GB: ${{ vars.A1_MEMORY_GB || '6' }}
+    steps:
+      - name: Check secrets
+        id: gate
+        run: |
+          if [ -z "$OCI_CLI_USER" ] || [ -z "$OCI_CLI_KEY_CONTENT" ] || [ -z "$SSH_PUBLIC_KEY" ]; then
+            echo "OCI secrets not set yet; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .github/workflows/oci-launch.yml
+
+      - name: Install OCI CLI
+        if: steps.gate.outputs.ready == 'true'
+        run: pip install --quiet oci-cli==3.98.0
+
+      - name: Launch
+        id: launch
+        if: steps.gate.outputs.ready == 'true'
+        run: scripts/oci-launch.sh "${{ inputs.target || 'a1' }}"
+
+      - name: Open an issue so Dan gets notified
+        if: steps.launch.outputs.result == 'created'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues" \
+            -f title="OCI: ${{ inputs.target || 'a1' }} VM created" \
+            -f body="The OCI launch workflow created the ${{ inputs.target || 'a1' }} VM. Next: follow docs/DEPLOYMENT.md. Set the repo variable OCI_RETRY_ENABLED=false once A1 is no longer needed."

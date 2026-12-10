@@ -21,3 +21,9 @@ REVOKE ALL ON DATABASE pwis_personal FROM PUBLIC;
 GRANT CONNECT ON DATABASE pwis_work TO pwis_work;
 GRANT CONNECT ON DATABASE pwis_personal TO pwis_personal;
 SQL
+
+# pgvector (bundled in the pgvector/pgvector image) needs a superuser to install.
+for db in pwis_work pwis_personal; do
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$db" \
+    -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+done

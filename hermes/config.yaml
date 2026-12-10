@@ -1,0 +1,50 @@
+# PWIS Hermes config, shared by both profiles. Source of truth is this file:
+# `hermes-init` copies it into the profile's data volume on every start, so
+# edits made inside the container are overwritten. Keys live in .env, never here.
+# Checked against nousresearch/hermes-agent:v1.0.0 (cli-config.yaml.example, schema 57).
+
+model:
+  provider: nvidia                                   # NVIDIA_API_KEY
+  default: nvidia/nemotron-3.5-super-vl-120b-a12b
+
+# Tried in order on 429 / 5xx / auth / 404; at most one switch per turn.
+fallback_providers:
+  - provider: openrouter                             # OPENROUTER_API_KEY
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+  - provider: gemini                                 # GEMINI_API_KEY
+    model: gemini-3.8-flash
+  - provider: openrouter
+    model: google/gemma-4-31b-it:free
+
+# Side tasks on a small free model so they don't spend the main quota.
+auxiliary:
+  compression:
+    provider: openrouter
+    model: nvidia/nemotron-3.5-lightning:free
+  title_generation:
+    provider: openrouter
+    model: nvidia/nemotron-3.5-lightning:free
+
+agent:
+  # 1 GB host: no Chromium. Image generation is paid-only anyway.
+  disabled_toolsets: [browser, image_gen]
+
+terminal:
+  backend: local          # runs inside this profile's container only
+  cwd: /opt/data/vault    # this profile's sparse MyVault checkout
+  timeout: 180
+
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+
+# Voice notes from Telegram: Groq Whisper (free tier, no training on API data).
+stt:
+  enabled: true
+  provider: groq          # GROQ_API_KEY
+  language: "en"
+  groq:
+    model: whisper-large-v3-turbo
+
+# One person, one chat per profile.
+max_concurrent_sessions: 2

@@ -1,71 +1,74 @@
 #!/usr/bin/env bash
-# PWIS health check. Run on the server from anywhere: ./scripts/health.sh
+# PWIS health check for one host (one profile). Run from anywhere: ./scripts/health.sh
 # Exit code 0 means every check passed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+profile="${PWIS_PROFILE:-}"
+other=$([ "$profile" = work ] && echo personal || echo work)
 
 fail=0
 ok()  { printf '  OK   %s\n' "$1"; }
 bad() { printf '  FAIL %s\n' "$1"; fail=1; }
 
+echo "Profile"
+case "$profile" in work|personal) ok "PWIS_PROFILE=$profile" ;; *) bad "PWIS_PROFILE is '$profile'" ;; esac
+
 echo "Containers"
-for svc in caddy postgres; do
-  state=$(docker compose ps --format '{{.Health}}' "$svc" 2>/dev/null)
+local_db=$(docker compose --profile local ps -q postgres 2>/dev/null)
+services="cloudflared"
+[ -n "$local_db" ] && services="$services caddy postgres"
+for svc in $services; do
+  state=$(docker compose --profile local ps --format '{{.Health}}' "$svc" 2>/dev/null)
   if [ "$state" = "healthy" ]; then ok "$svc healthy"; else bad "$svc: ${state:-not running}"; fi
 done
 
-echo "Databases"
-for db in pwis_work pwis_personal; do
-  if docker compose exec -T postgres pg_isready -U "${POSTGRES_SUPERUSER:-pwis_admin}" -d "$db" >/dev/null 2>&1; then
-    ok "$db accepting connections"
-  else
-    bad "$db not reachable"
-  fi
-done
+hstate=$(docker compose ps --format '{{.State}}' hermes 2>/dev/null)
+if [ "$hstate" = "running" ]; then ok "hermes running"; else bad "hermes: ${hstate:-not running}"; fi
+if docker compose logs --since 10m hermes 2>/dev/null | grep -q 'No usable credentials found'; then
+  bad "hermes reports missing model credentials (check NVIDIA_API_KEY in .env)"
+fi
+
+echo "Database"
+if [ -n "${DATABASE_URL:-}" ]; then
+  ext=$(docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 \
+        sh -c 'psql "$DATABASE_URL" -tAc "select extversion from pg_extension where extname = '"'"'vector'"'"'"' 2>/dev/null)
+  if [ -n "$ext" ]; then ok "DATABASE_URL reachable, pgvector $ext"; else bad "DATABASE_URL unreachable or pgvector missing (run scripts/db-migrate.sh)"; fi
+else
+  bad "DATABASE_URL not set"
+fi
 
 echo "Isolation"
-check_denied() { # role password target_db
-  if docker compose exec -T -e PGPASSWORD="$2" postgres \
-       psql -h 127.0.0.1 -U "$1" -d "$3" -c 'select 1' >/dev/null 2>&1; then
-    bad "$1 can connect to $3"
+if [ -n "$local_db" ]; then
+  echo "  skip .env check (local profile holds both databases by design)"
+elif [ -n "$profile" ] && grep -v '^[[:space:]]*#' .env 2>/dev/null | grep -qiE "pwis[-_]$other"; then
+  bad ".env mentions pwis-$other / pwis_$other: this host must hold only $profile secrets"
+else
+  ok ".env holds no $other-profile names"
+fi
+if [ "${R2_BUCKET:-}" = "pwis-$profile" ]; then ok "R2 bucket is pwis-$profile"; else bad "R2_BUCKET is '${R2_BUCKET:-}', expected pwis-$profile"; fi
+if [ -n "${VAULT_DIR:-}" ] && [ -d "$VAULT_DIR/.git" ]; then
+  if [ "$profile" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
+    bad "work vault checkout contains Personal/"
+  elif [ "$profile" = personal ] && [ -n "$(ls -A "$VAULT_DIR" | grep -vxE '\.git|Personal')" ]; then
+    bad "personal vault checkout contains files outside Personal/"
   else
-    ok "$1 cannot connect to $3"
+    ok "vault checkout holds only the $profile side"
   fi
-}
-check_allowed() { # role password own_db
-  if docker compose exec -T -e PGPASSWORD="$2" postgres \
-       psql -h 127.0.0.1 -U "$1" -d "$3" -c 'select 1' >/dev/null 2>&1; then
-    ok "$1 can connect to $3"
-  else
-    bad "$1 cannot connect to its own database $3"
-  fi
-}
-check_allowed pwis_work     "${PWIS_WORK_DB_PASSWORD:-}"     pwis_work
-check_allowed pwis_personal "${PWIS_PERSONAL_DB_PASSWORD:-}" pwis_personal
-check_denied  pwis_work     "${PWIS_WORK_DB_PASSWORD:-}"     pwis_personal
-check_denied  pwis_personal "${PWIS_PERSONAL_DB_PASSWORD:-}" pwis_work
+else
+  echo "  skip (no vault checkout yet)"
+fi
 
 echo "Exposure"
-pg_container=$(docker compose ps -q postgres 2>/dev/null)
-if [ -n "$pg_container" ] && [ -n "$(docker port "$pg_container" 2>/dev/null)" ]; then
-  bad "Postgres port is published"
-else
-  ok "Postgres has no published port"
-fi
-
-echo "HTTPS"
-if [ -n "${PWIS_DOMAIN:-}" ] && [ "$PWIS_DOMAIN" != "localhost" ]; then
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://${PWIS_DOMAIN}/health")
-  if [ "$code" = "200" ]; then ok "https://${PWIS_DOMAIN}/health returned 200 with a valid certificate"; else bad "https://${PWIS_DOMAIN}/health returned ${code}"; fi
-else
-  echo "  skip (PWIS_DOMAIN is not a public name)"
-fi
+published=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0:|\[::\]:' | grep -v -- '-caddy-' || true)
+if [ -z "$published" ]; then ok "no container publishes a port (caddy excepted)"; else bad "published ports: $published"; fi
 
 echo "Host"
 disk=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
 if [ "$disk" -lt 85 ]; then ok "disk ${disk}% used"; else bad "disk ${disk}% used"; fi
 mem=$(free -m | awk '/Mem:/ {print $7}')
-if [ "$mem" -gt 300 ]; then ok "${mem} MB memory available"; else bad "only ${mem} MB memory available"; fi
+swap=$(free -m | awk '/Swap:/ {print $2}')
+if [ "$mem" -gt 150 ]; then ok "${mem} MB memory available"; else bad "only ${mem} MB memory available"; fi
+if [ "${swap:-0}" -ge 1024 ]; then ok "${swap} MB swap"; else bad "swap is ${swap:-0} MB (setup-micro.sh adds 2 GB)"; fi
 
 exit $fail

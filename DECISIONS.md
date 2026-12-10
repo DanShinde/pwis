@@ -4,7 +4,7 @@ Living plan: https://claude.ai/artifact/1orcYU7Y7UUjisGPRCLckG
 
 ## Locked (from the master prompt)
 
-Single host · Docker Compose · Oracle Cloud Always Free (Mumbai, A1 ARM64) · PostgreSQL · MyVault as knowledge source · separate work/personal · hybrid transcription · Windows connector · Android client · future local-server migration.
+Docker Compose · Oracle Cloud Always Free (Mumbai) · PostgreSQL · MyVault as knowledge source · separate work/personal · hybrid transcription · Windows connector · Android client · future local-server migration.
 
 ## Decided 2026-12-09
 
@@ -16,13 +16,16 @@ Single host · Docker Compose · Oracle Cloud Always Free (Mumbai, A1 ARM64) · 
 | 4 | Backend shape | Two separate Hermes containers (profiles in one container share the filesystem). Slim Django API for auth, audit, devices, files and transcripts. Hermes cron for scheduling. Redis + Celery deferred until needed | Claude |
 | 5 | Android | Telegram bot per profile first (Hermes gateway, voice notes); PWA in this repo later | Claude |
 | 6 | Models | Primary: Nemotron 3.5 Super VL on build.nvidia.com (Hermes provider `nvidia`, free key). Fallbacks: Nemotron 3 Ultra `:free` on OpenRouter, then Gemini Flash free tier. Nothing paid. Details: project file `pwis/free-models.md` | Dan |
-| 7 | Domain | Dan's existing domain, a subdomain on free Cloudflare DNS, Caddy + Let's Encrypt | Dan / Claude |
+| 7 | Domain | Dan's existing domain on free Cloudflare DNS. Ingress through Cloudflare Tunnel (no open ports); Caddy + Let's Encrypt only on the local profile. Superseded in part by 12 | Dan / Claude |
 | 8 | Windows connector v1 | Heartbeat, local whisper.cpp transcription, allowlisted file ops in `E:\Vault` | Claude |
 | 9 | Sparky / OneDesigner | Not carried into PWIS | Dan |
-| 10 | Database | PostgreSQL in Docker on the VM (Oracle's free managed DB is Oracle DB, not Postgres) | Coordinator |
+| 10 | Database | ~~PostgreSQL in Docker on the VM~~ Superseded by 12: Neon Postgres + pgvector, one project per profile. Postgres in Docker stays as the `local` Compose profile | Coordinator |
 | 11 | Groq + transcription | Groq is used for speech-to-text only (Whisper v3 turbo, free tier). Its free 8K tokens/min is smaller than one Hermes request, so it can't run the agent. Groq doesn't train on API data. Local path: whisper.cpp on Windows. Nothing heavy on the 6 GB VM | Dan / Claude |
+| 12 | Hosting while A1 is unavailable | One Oracle E2.1.Micro VM per profile (Always Free, 1 GB + swap). Neon (Singapore) for Postgres + pgvector, Cloudflare Workers AI for embeddings, R2 for files and encrypted backups, Cloudflare Tunnel for ingress. A1 is retried every 15 min by a GitHub Actions workflow; when it lands, both profiles can move there. Options compared: https://claude.ai/artifact/JPuAs1h3RAvB66w7mqaX7a | Dan |
 
 ## Caveats
+
+- Micro hosts have 1 GB RAM, Hermes' stated minimum: browser tools stay off there. Oracle may reclaim Always Free VMs idle for 7 days; nightly backups make a rebuild quick. Neon data sits in Singapore.
 
 - The NVIDIA free tier is officially for evaluation, not production, and NVIDIA may use submitted content. Keep the Gemini fallback, and keep people-rating sections out of every model context.
 - One vault repo means one Git token can read both sides. The split is enforced by sparse checkouts and a pre-push path check. Move `Personal/` into its own repo for full separation.
