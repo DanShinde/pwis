@@ -7,19 +7,20 @@ PWIS runs one profile per host. While Oracle has no A1 capacity in Mumbai, each 
 | Hermes + cloudflared | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
 | Postgres + pgvector | Neon, region `aws-ap-southeast-1` (Singapore) | project `pwis-work` / `pwis-personal` |
 | Embeddings | Cloudflare Workers AI `@cf/baai/bge-base-en-v1.5` (768 dims) | shared account, no stored data |
-| Files and backups | Cloudflare R2 | bucket `pwis-work` / `pwis-personal`, token scoped to that bucket |
-| Ingress | Cloudflare Tunnel | one tunnel per host; no inbound ports |
+| Backups | OCI Object Storage (Always Free 20 GB, S3-compatible, no card) | bucket `pwis-backups`, prefix `work/` or `personal/`, own passphrase |
+| Ingress (web app, optional) | Caddy on the VM, Let's Encrypt over 443 | one hostname per host, e.g. `work-api.<domain>` |
 
 No host ever holds the other profile's database URL, bucket token, bot token or vault files. `scripts/health.sh` checks this.
 
 ## 1. Accounts (once, in a browser)
 
 1. **Neon** (neon.com, free plan, no card): create projects `pwis-work` and `pwis-personal` in AWS Asia Pacific (Singapore). In each, rename the default database to `pwis` (or create it) and copy the **pooled** connection string.
-2. **Cloudflare** (free): R2 → create buckets `pwis-work` and `pwis-personal`, then one R2 API token per bucket with *Object Read & Write* on that bucket only. Zero Trust → Networks → Tunnels → create tunnels `pwis-work` and `pwis-personal` (Docker connector) and copy each token. Public hostnames are added in Phase 5, when the API exists.
-3. **OCI API key** for the launch workflow: Console → Profile → API keys → *Add API key* → generate and download the private key. Copy the user OCID, tenancy OCID and fingerprint from the config preview.
-4. **Telegram:** create two bots with @BotFather (`pwis_work`, `pwis_personal` or similar) and note each token. Get your numeric user id from @userinfobot.
-5. **Model keys:** NVIDIA (build.nvidia.com → API key), plus optional OpenRouter, Gemini (AI Studio) and Groq keys. Each host's `.env` holds them.
-6. **SSH key** for the VMs: `ssh-keygen -t ed25519 -f ~/.ssh/pwis` on your PC. The public half goes to GitHub, the private half stays on the PC.
+2. **Backups on OCI Object Storage** (no new account, no card): Console → Storage → Buckets → create `pwis-backups` (Standard, private). Profile → *Customer secret keys* → generate; copy the access key and secret. The endpoint is `https://<namespace>.compat.objectstorage.ap-mumbai-1.oraclecloud.com` (namespace is on the Tenancy details page). Cloudflare R2 and Tunnel need a card, so they are not used; any S3-compatible store (Backblaze B2, R2) works with the same variables if that changes.
+3. **Web app hostname** (only when the web app goes live): on Cloudflare DNS (free, no card) add an A record `work-api` → the VM's IP, **DNS only** (grey cloud), so Caddy can get a Let's Encrypt certificate.
+4. **OCI API key** for the launch workflow: Console → Profile → API keys → *Add API key* → generate and download the private key. Copy the user OCID, tenancy OCID and fingerprint from the config preview.
+5. **Telegram:** create two bots with @BotFather (`pwis_work`, `pwis_personal` or similar) and note each token. Get your numeric user id from @userinfobot.
+6. **Model keys:** NVIDIA (build.nvidia.com → API key), plus optional OpenRouter, Gemini (AI Studio) and Groq keys. Each host's `.env` holds them.
+7. **SSH key** for the VMs: `ssh-keygen -t ed25519 -f ~/.ssh/pwis` on your PC. The public half goes to GitHub, the private half stays on the PC.
 
 ## 2. Create the VMs (GitHub Actions, no Console form)
 
@@ -42,7 +43,7 @@ The workflow logs are public, so the script prints no OCIDs or IPs.
 
 ## 3. Keys in GitHub, then deploy (recommended)
 
-**Minimum for a first deploy of one bot:** the OCI secrets (step 2), `NVIDIA_API_KEY`, `TELEGRAM_ALLOWED_USERS`, `PWIS_SSH_PRIVATE_KEY`, `VAULT_TOKEN`, and in the profile's environment `PWIS_HOST` and `TELEGRAM_BOT_TOKEN`. Neon, R2 and the tunnel can follow: without them, migrations and backups are skipped and `cloudflared` doesn't start (it runs only with `COMPOSE_PROFILES=tunnel`, which the deploy sets when a tunnel token exists).
+**Minimum for a first deploy of one bot:** the OCI secrets (step 2), `NVIDIA_API_KEY`, `TELEGRAM_ALLOWED_USERS`, `PWIS_SSH_PRIVATE_KEY`, `VAULT_TOKEN`, and in the profile's environment `PWIS_HOST` and `TELEGRAM_BOT_TOKEN`. Neon, backups and the web hostname can follow: without them, migrations and backups are skipped and Caddy doesn't start (the deploy sets `COMPOSE_PROFILES=ingress` only when `PWIS_DOMAIN` is set).
 
 All keys live in GitHub secrets; the **Deploy host** workflow writes each VM's `.env` from them, so no key is typed on a VM. Check model keys first with Actions → **Check keys** → *Run workflow* (one tiny request per key; prints pass/fail only).
 
@@ -55,7 +56,7 @@ Repository secrets (Settings → Secrets and variables → Actions), shared by b
 | `TELEGRAM_ALLOWED_USERS` | your numeric Telegram user id |
 | `PWIS_SSH_PRIVATE_KEY` | contents of `~/.ssh/pwis` (pair of `PWIS_SSH_PUBLIC_KEY`) |
 | `VAULT_TOKEN` | fine-grained PAT, contents read/write on MyVault only |
-| `R2_ACCOUNT_ID` | Cloudflare account id |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | OCI Object Storage S3 endpoint and customer secret key |
 
 Then Settings → Environments → create `work` and `personal`, each with:
 
@@ -64,8 +65,7 @@ Then Settings → Environments → create `work` and `personal`, each with:
 | `PWIS_HOST` | that VM's public IP |
 | `DATABASE_URL` | that profile's Neon pooled connection string |
 | `TELEGRAM_BOT_TOKEN` | that profile's bot |
-| `CLOUDFLARE_TUNNEL_TOKEN` | that profile's tunnel |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | token scoped to that profile's bucket |
+| `PWIS_DOMAIN` | optional: that host's web hostname, e.g. `work-api.<domain>` |
 | `BACKUP_PASSPHRASE` | `openssl rand -hex 32`; keep a copy offline |
 
 Actions → **Deploy host** → *Run workflow* → `work`, then `personal`. It clones or updates the repo on the VM, writes `.env`, runs `setup-micro.sh`, starts the stack, applies migrations and posts `health.sh` output in the run summary. Run it again after any change to main or to a secret.
@@ -75,7 +75,7 @@ Actions → **Deploy host** → *Run workflow* → `work`, then `personal`. It c
 ```sh
 ssh -i ~/.ssh/pwis ubuntu@<public-ip>
 git clone https://github.com/DanShinde/pwis.git ~/pwis && cd ~/pwis
-cp .env.example .env && nano .env      # PWIS_PROFILE, DATABASE_URL, tunnel token, R2, BACKUP_PASSPHRASE
+cp .env.example .env && nano .env      # PWIS_PROFILE, keys, DATABASE_URL, BACKUP_S3_*, BACKUP_PASSPHRASE
 VAULT_TOKEN=<MyVault fine-grained PAT> ./scripts/setup-micro.sh
 exit                                    # log in again once so the docker group applies
 ssh -i ~/.ssh/pwis ubuntu@<public-ip>
@@ -89,13 +89,13 @@ docker compose up -d
 
 `setup-micro.sh` sets the time zone, adds 2 GB swap, installs Docker from Docker's apt repository, makes a sparse MyVault checkout (work: everything except `Personal/`; personal: `Personal/` only) and schedules the nightly backup. It is safe to run again.
 
-Oracle's Ubuntu images only allow SSH inbound. With the tunnel, nothing else needs opening; you can remove the 443 rule from the security list.
+Oracle's Ubuntu images only allow SSH inbound. When `PWIS_DOMAIN` is set, `setup-micro.sh` opens 443 in the host firewall for Caddy (the OCI security list already allows 443). Port 80 stays closed: Caddy proves the domain over 443 (TLS-ALPN).
 
 ## 4. Backups and restore
 
-`scripts/backup-r2.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.
+`scripts/backup.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.
 
-Restore on a fresh VM: run steps 3 up to `docker compose up -d`, download the latest archive from R2, then:
+Restore on a fresh VM: run steps 3 up to `docker compose up -d`, download the latest archive from `pwis-backups/<profile>/backups/`, then:
 
 ```sh
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in pwis-*.tar.enc | tar -x

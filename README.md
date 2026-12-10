@@ -6,18 +6,18 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, backups) is written and locally validated. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, optional Caddy HTTPS) is written and locally validated. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
 | Piece | Where | Per profile |
 | --- | --- | --- |
 | hermes | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
-| cloudflared | same VM; Cloudflare Tunnel, no inbound ports | one tunnel each |
+| caddy (optional) | same VM; HTTPS for the web app via Let's Encrypt on 443 | one hostname each |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
 | Embeddings | Cloudflare Workers AI, bge-base (768 dims) | shared account |
-| Files + backups | Cloudflare R2, nightly encrypted backup | separate bucket and token |
+| Backups | OCI Object Storage (Always Free), nightly, encrypted | own prefix and passphrase |
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
@@ -36,7 +36,7 @@ docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgre
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
-scripts/             setup-micro, db-migrate, backup-r2, oci-launch, health
+scripts/             setup-micro, db-migrate, backup, oci-launch, health
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, backup and restore
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
@@ -51,6 +51,6 @@ See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the V
 
 - No secrets in Git. Real values go in `.env` on the server only.
 - Always Free resources only. Never upgrade the Oracle account.
-- Never expose Postgres, Redis, Docker or Hermes ports publicly. Ingress goes through Cloudflare Tunnel.
+- Never expose Postgres, Redis, Docker or Hermes ports publicly. Only Caddy listens publicly (443), and Hermes enforces its own API key behind it.
 - A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.
