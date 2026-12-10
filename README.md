@@ -32,7 +32,7 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch.yml: create Micro VMs on demand, retry A1 every 15 min
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
@@ -45,7 +45,7 @@ connector/           Windows connector (Phase 8, planned)
 
 ## Quick start
 
-See `docs/DEPLOYMENT.md`. In short: create the VM with the `OCI launch` workflow, then on the VM `cp .env.example .env`, fill it in, `./scripts/setup-micro.sh`, `docker compose up -d`, `./scripts/db-migrate.sh`, `./scripts/health.sh`.
+See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the VMs with the `OCI launch` workflow, then run `Deploy host` for each profile.
 
 ## Rules
 
