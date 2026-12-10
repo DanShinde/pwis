@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04070d">
 <meta name="color-scheme" content="dark">
-<meta name="build" content="2026-12-10.1">
+<meta name="build" content="2026-12-10.2">
 <title>PWIS</title>
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -82,6 +82,7 @@
     <div id="overall" class="overall"></div>
     <ul id="checks" class="checks"></ul>
     <p class="muted small">Shows this profile only. The other profile has its own status page behind its own sign-in.</p>
+    <button class="btn signout" type="button">Sign out of this device</button>
   </main>
 
   <aside class="info" aria-label="This profile">
@@ -89,7 +90,7 @@
     <dl>
       <dt>Agent</dt><dd class="mono" id="i-agent"></dd>
       <dt>Model</dt><dd id="i-model"></dd>
-      <dt>Signed in</dt><dd id="i-email"></dd>
+      <dt>Signed in</dt><dd id="i-email">this device</dd>
       <dt>Last reply</dt><dd id="i-latency">–</dd>
     </dl>
     <div class="sealed">
@@ -97,6 +98,7 @@
       Own sign-in, own API key, own storage. Nothing from the other profile is loaded here.
     </div>
     <a class="btn" href="#/status">Open status</a>
+    <button class="btn signout" type="button">Sign out</button>
   </aside>
 </div>
 

@@ -1,63 +1,78 @@
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, createSign } from 'node:crypto';
-import { verifyAccess, clearKeyCache, parseAllowlist } from '../lib/auth.js';
+import {
+  COOKIE, configured, hashPassword, login, makeSession, readSession, resetLoginState, totpAt, verifyPassword, verifyTotp,
+} from '../lib/auth.js';
+import { toBase32, fromBase32 } from '../public/js/otp.js';
 
-const TEAM = 'https://pwis.cloudflareaccess.com';
-const AUD = 'aud-work-123';
-const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
-const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
+// RFC 6238 test secret ("12345678901234567890") and vectors (SHA-1, last 6 digits).
+const RFC_SECRET = toBase32(new TextEncoder().encode('12345678901234567890'));
+const NOW = 1_800_000_000_000;
+let env;
 
-const b64u = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
-function sign(payload, { key = privateKey, kid = 'k1', alg = 'RS256' } = {}) {
-  const head = b64u({ alg, kid, typ: 'JWT' });
-  const body = b64u(payload);
-  const s = createSign('RSA-SHA256').update(`${head}.${body}`).sign(key).toString('base64url');
-  return `${head}.${body}.${s}`;
-}
-const now = Date.now();
-const good = (over = {}) => ({ aud: [AUD], iss: TEAM, email: 'Dan@Example.com', exp: Math.floor(now / 1000) + 600, iat: Math.floor(now / 1000), ...over });
-const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ALLOWED_EMAILS: 'dan@example.com' };
-const fetchImpl = async (url) => {
-  assert.equal(url, `${TEAM}/cdn-cgi/access/certs`);
-  return new Response(JSON.stringify({ keys: [jwk] }));
-};
-const req = (token, how = 'header') =>
-  new Request('https://work.example.com/', { headers: how === 'header' ? { 'cf-access-jwt-assertion': token } : { cookie: `a=b; CF_Authorization=${token}` } });
-const run = (r, e = env) => { clearKeyCache(); return verifyAccess(r, e, { fetchImpl, now }); };
-const rejects = (p, status) => assert.rejects(p, (err) => err.status === status);
-
-test('valid token from header or cookie gives the email', async () => {
-  assert.deepEqual(await run(req(sign(good()))), { email: 'dan@example.com' });
-  assert.deepEqual(await run(req(sign(good()), 'cookie')), { email: 'dan@example.com' });
+beforeEach(async () => {
+  resetLoginState();
+  env = { WEB_PASSWORD_HASH: await hashPassword('correct horse battery'), WEB_TOTP_SECRET: RFC_SECRET, WEB_SESSION_SECRET: 'x'.repeat(40) };
 });
 
-test('fail-closed when settings are missing', async () => {
-  const t = sign(good());
-  await rejects(run(req(t), { ...env, ALLOWED_EMAILS: '' }), 503);
-  await rejects(run(req(t), { ...env, ACCESS_AUD: '' }), 503);
-  await rejects(run(req(t), { ...env, ACCESS_TEAM_DOMAIN: 'http://x' }), 503);
+const codeAt = (now) => totpAt(RFC_SECRET, Math.floor(now / 30000));
+const cookieReq = (value) => new Request('https://work.example.com/', { headers: { cookie: `other=1; ${COOKIE}=${value}` } });
+
+test('TOTP matches the RFC 6238 vectors', async () => {
+  assert.equal(await totpAt(RFC_SECRET, Math.floor(59 / 30)), '287082');
+  assert.equal(await totpAt(RFC_SECRET, Math.floor(1111111109 / 30)), '081804');
+  assert.equal(await totpAt(RFC_SECRET, Math.floor(2000000000 / 30)), '279037');
+  assert.deepEqual([...fromBase32(RFC_SECRET)], [...new TextEncoder().encode('12345678901234567890')]);
 });
 
-test('rejects missing, malformed, forged and wrong tokens', async () => {
-  await rejects(run(new Request('https://w/')), 401);
-  await rejects(run(req('abc.def')), 401);
-  await rejects(run(req(sign(good(), { key: other.privateKey }))), 401);
-  await rejects(run(req(sign(good(), { kid: 'nope' }))), 401);
-  await rejects(run(req(sign(good({ aud: ['aud-personal'] })))), 401);
-  await rejects(run(req(sign(good({ iss: 'https://evil.cloudflareaccess.com' })))), 401);
-  await rejects(run(req(sign(good({ exp: Math.floor(now / 1000) - 120 })))), 401);
-  const t = sign(good()).split('.');
-  await rejects(run(req(`${b64u({ alg: 'none', kid: 'k1' })}.${t[1]}.`)), 401);
+test('TOTP accepts one step of drift, not more', async () => {
+  const step = Math.floor(NOW / 30000);
+  assert.equal(await verifyTotp(RFC_SECRET, await codeAt(NOW - 30000), NOW), step - 1);
+  assert.equal(await verifyTotp(RFC_SECRET, await codeAt(NOW - 90000), NOW), -1);
+  assert.equal(await verifyTotp(RFC_SECRET, 'abcdef', NOW), -1);
 });
 
-test('email must be on the allowlist', async () => {
-  await rejects(run(req(sign(good({ email: 'someone@else.com' })))), 403);
-  await rejects(run(req(sign(good({ email: '' })))), 403);
+test('password hash round-trips and rejects wrong or malformed input', async () => {
+  assert.equal(await verifyPassword('correct horse battery', env.WEB_PASSWORD_HASH), true);
+  assert.equal(await verifyPassword('wrong', env.WEB_PASSWORD_HASH), false);
+  assert.equal(await verifyPassword('x', 'plain-text'), false);
+  assert.equal(await verifyPassword('x', 'pbkdf2-sha256$999999999$aa$bb'), false);
 });
 
-test('allowlist parsing', () => {
-  assert.deepEqual(parseAllowlist(' A@b.com, ,c@d.com '), ['a@b.com', 'c@d.com']);
-  assert.deepEqual(parseAllowlist(undefined), []);
+test('fail-closed when any secret is missing or weak', async () => {
+  assert.equal(configured(env), true);
+  for (const k of ['WEB_PASSWORD_HASH', 'WEB_TOTP_SECRET', 'WEB_SESSION_SECRET']) assert.equal(configured({ ...env, [k]: '' }), false);
+  assert.equal(configured({ ...env, WEB_SESSION_SECRET: 'short' }), false);
+  await assert.rejects(login({}, 'work', { password: 'x', code: '123456' }), (e) => e.status === 503);
+  await assert.rejects(readSession(cookieReq('a.b'), {}, 'work'), (e) => e.status === 503);
+});
+
+test('login needs both the password and a fresh code, and a code works once', async () => {
+  const code = await codeAt(NOW);
+  await assert.rejects(login(env, 'work', { password: 'wrong', code }, NOW), (e) => e.status === 401);
+  await assert.rejects(login(env, 'work', { password: 'correct horse battery', code: '000000' }, NOW), (e) => e.status === 401);
+  const cookie = await login(env, 'work', { password: 'correct horse battery', code }, NOW);
+  assert.match(cookie, /^__Host-pwis_session=[^;]+; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict$/);
+  await assert.rejects(login(env, 'work', { password: 'correct horse battery', code }, NOW), (e) => e.status === 401);
+});
+
+test('five wrong tries lock sign-in for 15 minutes', async () => {
+  for (let i = 0; i < 5; i++) await assert.rejects(login(env, 'work', { password: 'no', code: '000000' }, NOW));
+  const code = await codeAt(NOW);
+  await assert.rejects(login(env, 'work', { password: 'correct horse battery', code }, NOW), (e) => e.status === 429);
+  const later = NOW + 16 * 60 * 1000;
+  assert.ok(await login(env, 'work', { password: 'correct horse battery', code: await codeAt(later) }, later));
+});
+
+test('session cookie: valid for its profile only, until it expires, and not forgeable', async () => {
+  const value = await makeSession(env, 'work', NOW);
+  assert.deepEqual(await readSession(cookieReq(value), env, 'work', NOW + 1000), { profile: 'work', exp: NOW + 30 * 86400000 });
+  assert.equal(await readSession(cookieReq(value), env, 'personal', NOW), null);
+  assert.equal(await readSession(cookieReq(value), env, 'work', NOW + 31 * 86400000), null);
+  assert.equal(await readSession(cookieReq(value), { ...env, WEB_SESSION_SECRET: 'y'.repeat(40) }, 'work', NOW), null);
+  const [body] = value.split('.');
+  const forged = Buffer.from(JSON.stringify({ p: 'work', iat: NOW, exp: NOW + 9e12 })).toString('base64url');
+  assert.equal(await readSession(cookieReq(`${forged}.${value.split('.')[1]}`), env, 'work', NOW), null);
+  assert.equal(await readSession(cookieReq(body), env, 'work', NOW), null);
+  assert.equal(await readSession(new Request('https://w/'), env, 'work', NOW), null);
 });

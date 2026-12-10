@@ -54,7 +54,7 @@ async function boot() {
     me = await getMe();
     localStorage.setItem('pwis.me', JSON.stringify(me));
   } catch (err) {
-    if (err.status === 401 || err.status === 403) return fatal('Signed out', 'Your sign-in has ended or this account is not allowed. Reload to sign in again.');
+    if (err.status === 401) { location.replace('/login'); return; }
     if (err.status === 503) return fatal('Not set up yet', err.message);
     // No answer at all (offline): start from the last known profile so queued messages still work.
     try { me = JSON.parse(localStorage.getItem('pwis.me') || 'null'); } catch { me = null; }
@@ -65,11 +65,18 @@ async function boot() {
   document.title = me.name;
   $('touch-icon').href = `/icons/${me.profile}-192.png`;
   for (const el of document.querySelectorAll('.p-short')) el.textContent = me.profile === 'work' ? 'Work' : 'Personal';
-  $('avatar').textContent = (me.email || '?')[0];
-  $('avatar').title = `Signed in as ${me.email}`;
+  $('avatar').textContent = me.profile === 'work' ? 'W' : 'P';
+  $('avatar').title = 'Signed in';
   $('i-agent').textContent = `hermes-${me.profile}`;
   $('i-model').textContent = me.model;
-  $('i-email').textContent = me.email;
+  if (me.sessionExpires) $('i-email').textContent = `until ${new Date(me.sessionExpires).toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+  for (const b of document.querySelectorAll('.signout')) {
+    b.addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
+      localStorage.removeItem('pwis.me');
+      location.replace('/login');
+    });
+  }
   $('model-line').textContent = `${me.model} · replies stream live${me.voice ? ' · voice notes transcribed on the server' : ''}`;
 
   for (const p of ['work', 'personal']) {

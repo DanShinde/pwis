@@ -12,6 +12,8 @@ export class ApiError extends Error {
 
 async function check(res) {
   if (res.ok) return res;
+  // Session ended (30 days, or signed out elsewhere): back to the sign-in page.
+  if (res.status === 401 && location.pathname !== '/login') location.replace('/login');
   let msg = `Request failed (${res.status})`;
   try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
   throw new ApiError(res.status, msg);

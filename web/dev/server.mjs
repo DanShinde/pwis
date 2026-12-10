@@ -1,6 +1,6 @@
 // Local dev server for ONE profile: serves web/public through the same handler
-// the Cloudflare Pages middleware uses (lib/app.js). Sign-in is replaced by a
-// fixed dev user, which only this file can do.
+// the Cloudflare Pages middleware uses (lib/app.js). Sign-in is skipped unless
+// --real-auth is given; only this file can skip it.
 //
 //   node dev/server.mjs --profile work --port 8787 --hermes-url http://127.0.0.1:8642 --hermes-key dev-work-key
 
@@ -32,10 +32,18 @@ const env = {
   GROQ_API_KEY: opt('groq-key', ''),
   GROQ_BASE_URL: opt('groq-url', ''),
 };
-const devUser = opt('user', 'dev@localhost');
+// --real-auth uses the password + code sign-in with the WEB_* values below
+// instead of skipping it (to try the sign-in page locally).
+const realAuth = process.argv.includes('--real-auth');
+Object.assign(env, {
+  WEB_PASSWORD_HASH: opt('web-password-hash', ''),
+  WEB_TOTP_SECRET: opt('web-totp-secret', ''),
+  WEB_SESSION_SECRET: opt('web-session-secret', ''),
+});
 
 async function serveStatic(pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  let rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  if (!extname(rel)) rel += '.html'; // like Pages: /login serves login.html
   const file = normalize(join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC.endsWith(sep) ? PUBLIC : PUBLIC + sep)) return new Response('Not found', { status: 404 });
   try {
@@ -60,7 +68,7 @@ const server = http.createServer(async (req, res) => {
   });
   let response;
   try {
-    response = await handleRequest(request, env, () => serveStatic(new URL(url).pathname), { devUser });
+    response = await handleRequest(request, env, () => serveStatic(new URL(url).pathname), { devUser: !realAuth });
   } catch (err) {
     console.error(err);
     response = new Response('Server error', { status: 500 });
@@ -77,5 +85,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`pwis-${env.PWIS_PROFILE} web on http://localhost:${port} -> ${env.HERMES_URL} (dev user ${devUser})`);
+  console.log(`pwis-${env.PWIS_PROFILE} web on http://localhost:${port} -> ${env.HERMES_URL} (${realAuth ? 'real sign-in' : 'sign-in skipped'})`);
 });

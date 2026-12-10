@@ -53,7 +53,7 @@ export async function refresh({ quiet = false } = {}) {
     }));
     onConn(h.overall === 'ok' ? 'ok' : h.overall === 'down' ? 'bad' : 'warn', h.overall === 'down' ? `hermes-${h.profile} down` : `hermes-${h.profile} online`);
   } catch (err) {
-    onConn('bad', err.status === 401 || err.status === 403 ? 'Signed out' : 'No answer');
+    onConn('bad', err.status === 401 ? 'Signed out' : 'No answer');
     overall.className = 'overall down';
     overall.innerHTML = `<i></i><div><b>Could not check status</b><span class="muted small">${escapeHtml(err.message || 'Network error')}</span></div>`;
     timer = setTimeout(() => refresh({ quiet: true }), 15000);

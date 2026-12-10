@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRequest } from '../lib/app.js';
+import { hashPassword, makeSession, resetLoginState, totpAt, COOKIE } from '../lib/auth.js';
 
 const env = {
   PWIS_PROFILE: 'work', HERMES_URL: 'https://hermes-work.example.com', HERMES_API_KEY: 'k-work',
-  HERMES_ACCESS_CLIENT_ID: 'cid', HERMES_ACCESS_CLIENT_SECRET: 'csec', OTHER_PROFILE_URL: 'https://personal.example.com',
+  OTHER_PROFILE_URL: 'https://personal.example.com',
 };
 const staticOk = async () => new Response('<html>shell</html>', { headers: { 'content-type': 'text/html' } });
 const ORIGIN = 'https://work.example.com';
 
-function call(path, { method = 'GET', body, headers = {}, e = env, fetchImpl, devUser = 'dan@example.com' } = {}) {
+function call(path, { method = 'GET', body, headers = {}, e = env, fetchImpl, devUser = true } = {}) {
   const init = { method, headers: { ...headers } };
   if (body !== undefined) {
     init.body = typeof body === 'string' ? body : JSON.stringify(body);
@@ -24,12 +25,58 @@ test('no profile configured: everything 503', async () => {
   assert.equal(res.status, 503);
 });
 
-test('without a dev user, sign-in is required (fail-closed)', async () => {
-  const res = await handleRequest(new Request(ORIGIN + '/'), env, staticOk, {});
-  assert.equal(res.status, 503); // Access not configured
-  const api = await handleRequest(new Request(ORIGIN + '/api/me'), { ...env, ACCESS_TEAM_DOMAIN: 'https://t.cloudflareaccess.com', ACCESS_AUD: 'a', ALLOWED_EMAILS: 'x@y.z' }, staticOk, {});
-  assert.equal(api.status, 401);
-  assert.equal(api.headers.get('x-frame-options'), 'DENY');
+const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+async function authEnv() {
+  return { ...env, WEB_PASSWORD_HASH: await hashPassword('pw-for-tests-123'), WEB_TOTP_SECRET: SECRET, WEB_SESSION_SECRET: 's'.repeat(40) };
+}
+
+test('fail-closed: no sign-in secrets means nothing is served', async () => {
+  const res = await call('/', { devUser: false });
+  assert.equal(res.status, 503);
+  assert.equal((await call('/api/me', { devUser: false })).status, 503);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+});
+
+test('signed out: pages redirect to /login, api says 401, login page is public', async () => {
+  const e = await authEnv();
+  const home = await call('/', { devUser: false, e, headers: { accept: 'text/html' } });
+  assert.equal(home.status, 302);
+  assert.equal(home.headers.get('location'), '/login');
+  assert.equal((await call('/api/me', { devUser: false, e })).status, 401);
+  assert.equal((await call('/js/chat.js', { devUser: false, e })).status, 401);
+  assert.equal((await call('/login', { devUser: false, e })).status, 200);
+  assert.equal((await call('/js/otp.js', { devUser: false, e })).status, 200);
+  assert.deepEqual(await (await call('/api/public', { devUser: false, e })).json(), { profile: 'work', name: 'PWIS Work' });
+});
+
+test('sign in with password + code, then the session cookie opens the app', async () => {
+  resetLoginState();
+  const e = await authEnv();
+  const code = await totpAt(SECRET, Math.floor(Date.now() / 30000));
+  const bad = await call('/api/login', { method: 'POST', devUser: false, e, body: { password: 'nope', code } });
+  assert.equal(bad.status, 401);
+  const ok = await call('/api/login', { method: 'POST', devUser: false, e, body: { password: 'pw-for-tests-123', code } });
+  assert.equal(ok.status, 200);
+  const cookie = ok.headers.get('set-cookie').split(';')[0];
+  const me = await call('/api/me', { devUser: false, e, headers: { cookie } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).profile, 'work');
+  // A work session is no good on the personal app, even with the same secret.
+  assert.equal((await call('/api/me', { devUser: false, e: { ...e, PWIS_PROFILE: 'personal' }, headers: { cookie } })).status, 401);
+  const out = await call('/api/logout', { method: 'POST', devUser: false, e, body: {} });
+  assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+});
+
+test('login from another site is refused', async () => {
+  const e = await authEnv();
+  const r = await call('/api/login', { method: 'POST', devUser: false, e, body: { password: 'x', code: '1' }, headers: { origin: 'https://evil.com' } });
+  assert.equal(r.status, 403);
+});
+
+test('a session signed with another profile secret is refused', async () => {
+  const e = await authEnv();
+  const other = await makeSession({ WEB_SESSION_SECRET: 'p'.repeat(40) }, 'work');
+  assert.equal((await call('/api/me', { devUser: false, e, headers: { cookie: `${COOKIE}=${other}` } })).status, 401);
 });
 
 test('static files get security headers', async () => {
@@ -42,7 +89,7 @@ test('/api/me never exposes the Hermes key', async () => {
   const res = await call('/api/me');
   const text = await res.text();
   assert.equal(res.status, 200);
-  assert.ok(!text.includes('k-work') && !text.includes('csec'));
+  assert.ok(!text.includes('k-work'));
   const me = JSON.parse(text);
   assert.equal(me.profile, 'work');
   assert.equal(me.otherProfileUrl, 'https://personal.example.com');
@@ -63,7 +110,7 @@ test('chat forwards only to this profile, with only server-side credentials', as
   };
   const res = await call('/api/chat', {
     method: 'POST', fetchImpl,
-    headers: { cookie: 'CF_Authorization=secret-jwt', 'cf-access-jwt-assertion': 'secret-jwt' },
+    headers: { cookie: '__Host-pwis_session=secret-session' },
     body: { sessionId: 'pwis-web-abc12345', message: ' hello ', idempotencyKey: 'idem-12345678' },
   });
   assert.equal(res.status, 200);
@@ -71,10 +118,9 @@ test('chat forwards only to this profile, with only server-side credentials', as
   assert.equal(seen.url, 'https://hermes-work.example.com/v1/chat/completions');
   const h = seen.init.headers;
   assert.equal(h.authorization, 'Bearer k-work');
-  assert.equal(h['cf-access-client-id'], 'cid');
   assert.equal(h['x-hermes-session-id'], 'pwis-web-abc12345');
   assert.equal(h['idempotency-key'], 'idem-12345678');
-  assert.ok(!('cookie' in h) && !('cf-access-jwt-assertion' in h));
+  assert.deepEqual(Object.keys(h).sort(), ['accept', 'authorization', 'content-type', 'idempotency-key', 'x-hermes-session-id']);
   const body = JSON.parse(seen.init.body);
   assert.deepEqual(body.messages, [{ role: 'user', content: 'hello' }]);
   assert.equal(body.stream, true);
@@ -133,7 +179,7 @@ test('approval goes to this run only, with an allowed choice', async () => {
 
 test('health summarises Hermes checks', async () => {
   const fetchImpl = async (url) => {
-    if (url.endsWith('/health')) return new Response('{"status":"ok"}');
+    if (url.endsWith('/v1/health')) return new Response('{"status":"ok"}');
     if (url.endsWith('/health/detailed')) return new Response(JSON.stringify({ status: 'degraded', readiness: { checks: { state_db: { status: 'ok' }, disk: { status: 'error' } } } }));
     return new Response('{"data":[{"id":"hermes-agent"}]}');
   };

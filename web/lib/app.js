@@ -2,10 +2,11 @@
 // Used by the Cloudflare Pages middleware (functions/_middleware.js) and by the
 // local dev server (dev/server.mjs), so both run the same code.
 //
-// Every request is signed in first, static files included. /api/* routes talk
-// only to THIS profile's Hermes, with a key that never reaches the browser.
+// Every request is signed in first, static files included (only the sign-in and
+// setup pages and their assets are public). /api/* routes talk only to THIS
+// profile's Hermes, with a key that never reaches the browser.
 
-import { AuthError, verifyAccess } from './auth.js';
+import { AuthError, COOKIE, login, readSession } from './auth.js';
 
 const PROFILES = {
   work: { name: 'PWIS Work', short: 'Work', color: '#38d3ff' },
@@ -71,15 +72,10 @@ function hermesBase(env) {
   return /^https?:\/\//.test(url) && env.HERMES_API_KEY ? url : null;
 }
 
-// Only this profile's Hermes key and (optionally) its Access service token.
-// Nothing from the browser request (cookies, Access JWT) is forwarded.
+// Only this profile's Hermes key. Nothing from the browser request (cookies,
+// session) is forwarded. HERMES_URL is the host's Caddy HTTPS address.
 function hermesHeaders(env, extra = {}) {
-  const h = { authorization: `Bearer ${env.HERMES_API_KEY}`, ...extra };
-  if (env.HERMES_ACCESS_CLIENT_ID && env.HERMES_ACCESS_CLIENT_SECRET) {
-    h['cf-access-client-id'] = env.HERMES_ACCESS_CLIENT_ID;
-    h['cf-access-client-secret'] = env.HERMES_ACCESS_CLIENT_SECRET;
-  }
-  return h;
+  return { authorization: `Bearer ${env.HERMES_API_KEY}`, ...extra };
 }
 
 async function timed(fetchImpl, url, init, ms) {
@@ -114,12 +110,12 @@ function manifest(profile) {
   };
 }
 
-function me(env, profile, user) {
+function me(env, profile, session) {
   const other = String(env.OTHER_PROFILE_URL || '');
   return json({
     profile,
     name: PROFILES[profile].name,
-    email: user.email,
+    sessionExpires: session.exp ? new Date(session.exp).toISOString() : null,
     otherProfileUrl: /^https?:\/\//.test(other) ? other : null,
     voice: Boolean(env.GROQ_API_KEY),
     model: String(env.HERMES_MODEL_LABEL || 'Nemotron 3.5 Super VL'),
@@ -242,8 +238,9 @@ async function health(env, profile, fetchImpl) {
   }
 
   const auth = { headers: hermesHeaders(env, { accept: 'application/json' }) };
+  // /health on the host is Caddy's own answer; /v1/health is Hermes itself.
   const [basic, detailed, models] = await Promise.all([
-    timed(fetchImpl, `${base}/health`, auth, 8000),
+    timed(fetchImpl, `${base}/v1/health`, auth, 8000),
     timed(fetchImpl, `${base}/health/detailed`, auth, 8000),
     timed(fetchImpl, `${base}/v1/models`, auth, 8000),
   ]);
@@ -327,27 +324,30 @@ async function transcribe(request, env, fetchImpl) {
  * @param {{ fetchImpl?: typeof fetch, devUser?: string }} opts
  *   devUser is ONLY passed by dev/server.mjs; Pages never sets it.
  */
+const PUBLIC_PATHS = new Set([
+  '/login', '/setup', '/login.html', '/setup.html', '/css/app.css', '/js/login.js', '/js/setup.js', '/js/otp.js', '/icons/icon.svg',
+]);
+
+function redirect(location, extra = {}) {
+  return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', ...extra } });
+}
+
+/**
+ * @param {Request} request
+ * @param {object} env  this profile's settings (see web/README.md)
+ * @param {() => Promise<Response>} serveStatic  serves the requested file from web/public
+ * @param {{ fetchImpl?: typeof fetch, devUser?: boolean }} opts
+ *   devUser is ONLY passed by dev/server.mjs; Pages never sets it.
+ */
 export async function handleRequest(request, env, serveStatic, opts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
   const url = new URL(request.url);
   const profile = profileOf(env);
   const isApi = url.pathname.startsWith('/api/');
+  const route = `${request.method} ${url.pathname}`;
 
   if (!profile) {
     return withSecurityHeaders(isApi ? json({ error: 'PWIS_PROFILE is not set' }, 503) : errorPage(503, 'This app is not configured yet (PWIS_PROFILE).', null));
-  }
-
-  let user;
-  if (opts.devUser) {
-    user = { email: opts.devUser };
-  } else {
-    try {
-      user = await verifyAccess(request, env, { fetchImpl });
-    } catch (err) {
-      const status = err instanceof AuthError ? err.status : 401;
-      const msg = err instanceof AuthError ? err.message : 'Not signed in';
-      return withSecurityHeaders(isApi ? json({ error: msg }, status) : errorPage(status, `${msg}. Close this tab and open the app again to sign in.`, profile));
-    }
   }
 
   // Writes only from this app's own pages: same origin, and JSON or audio bodies
@@ -362,14 +362,59 @@ export async function handleRequest(request, env, serveStatic, opts = {}) {
     }
   }
 
+  // ---- public: sign-in, setup and what they need
+  if (route === 'GET /api/public') {
+    return withSecurityHeaders(json({ profile, name: PROFILES[profile].name }));
+  }
+  if (route === 'POST /api/login') {
+    let body = {};
+    try { body = await request.json(); } catch { /* empty */ }
+    try {
+      const cookie = await login(env, profile, body);
+      return withSecurityHeaders(json({ ok: true }, 200, { 'set-cookie': cookie }));
+    } catch (err) {
+      const status = err instanceof AuthError ? err.status : 500;
+      return withSecurityHeaders(json({ error: err instanceof AuthError ? err.message : 'Sign-in failed' }, status));
+    }
+  }
+  if (route === 'POST /api/logout') {
+    return withSecurityHeaders(json({ ok: true }, 200, { 'set-cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict` }));
+  }
+  if (request.method === 'GET' && (url.pathname === '/login' || url.pathname === '/setup')) {
+    return withSecurityHeaders(await serveStatic()); // Pages serves login.html at /login
+  }
+  if (request.method === 'GET' && PUBLIC_PATHS.has(url.pathname)) {
+    return withSecurityHeaders(await serveStatic());
+  }
+
+  // ---- everything else needs a session for THIS profile
+  let session;
+  if (opts.devUser) {
+    session = { profile, exp: 0 };
+  } else {
+    try {
+      session = await readSession(request, env, profile);
+    } catch (err) {
+      const msg = err instanceof AuthError ? err.message : 'Sign-in is unavailable';
+      return withSecurityHeaders(isApi ? json({ error: msg }, 503) : errorPage(503, `${msg}. See /setup.`, profile));
+    }
+    if (!session) {
+      if (isApi) return withSecurityHeaders(json({ error: 'Not signed in' }, 401));
+      const accept = request.headers.get('accept') || '';
+      if (request.method === 'GET' && (request.mode === 'navigate' || accept.includes('text/html') || url.pathname === '/')) {
+        return withSecurityHeaders(redirect('/login'));
+      }
+      return withSecurityHeaders(new Response('Not signed in', { status: 401, headers: { 'cache-control': 'no-store' } }));
+    }
+  }
+
   let res;
-  const route = `${request.method} ${url.pathname}`;
   if (route === 'GET /manifest.webmanifest') {
     res = new Response(JSON.stringify(manifest(profile)), {
       headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' },
     });
   } else if (route === 'GET /api/me') {
-    res = me(env, profile, user);
+    res = me(env, profile, session);
   } else if (route === 'POST /api/chat') {
     res = await chat(request, env, fetchImpl);
   } else if (route === 'POST /api/approval') {

@@ -1,6 +1,6 @@
 // PWIS service worker: keeps the app shell available offline so queued
 // messages can be written without a connection. /api/* is never cached.
-const CACHE = 'pwis-shell-2026-12-10.1';
+const CACHE = 'pwis-shell-2026-12-10.2';
 const SHELL = [
   '/', '/css/app.css', '/js/app.js', '/js/api.js', '/js/chat.js', '/js/markdown.js',
   '/js/sse.js', '/js/status.js', '/js/store.js', '/js/voice.js', '/icons/icon.svg',
@@ -21,7 +21,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') ||
+      url.pathname === '/login' || url.pathname === '/setup') return;
   const key = req.mode === 'navigate' ? '/' : url.pathname;
   // Network first, so a deploy shows up at once; the cache is the offline fallback.
   e.respondWith(
