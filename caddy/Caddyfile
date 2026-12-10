@@ -1,10 +1,18 @@
 {
-	email {$ACME_EMAIL}
 	admin 127.0.0.1:2019
 }
 
 {$PWIS_DOMAIN} {
-	encode zstd gzip
+	# Compress only HTML/JSON/JS/CSS. Never text/event-stream: chat replies are SSE
+	# and must reach the phone token by token.
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type application/json*
+			header Content-Type text/css*
+			header Content-Type application/javascript*
+		}
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -14,7 +22,16 @@
 		-Server
 	}
 
-	# Phase 3: static health answer. Phase 5 proxies /api/* and /health to the Django API.
-	respond /health "ok" 200
-	respond "PWIS" 200
+	# Caddy's own liveness answer.
+	handle /health {
+		respond "ok" 200
+	}
+
+	# Everything else goes to this profile's Hermes API server, which enforces its
+	# own bearer key (API_SERVER_KEY). 502 until the Hermes API is turned on.
+	handle {
+		reverse_proxy hermes:8642 {
+			flush_interval -1
+		}
+	}
 }

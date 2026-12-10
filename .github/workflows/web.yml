@@ -7,11 +7,11 @@ name: Web app
 #   pwis-personal  <- GitHub Environment "personal"
 # Deploy is skipped (not failed) until CLOUDFLARE_API_TOKEN is set.
 #
-# Repository secrets: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages: Edit),
-#   R2_ACCOUNT_ID (the Cloudflare account id), ACCESS_TEAM_DOMAIN, WEB_ALLOWED_EMAILS
-# Environment secrets (per profile): HERMES_URL, HERMES_API_KEY, ACCESS_AUD,
-#   OTHER_PROFILE_URL; optional HERMES_ACCESS_CLIENT_ID, HERMES_ACCESS_CLIENT_SECRET,
-#   GROQ_API_KEY (an environment value wins over a repository one).
+# Repository secrets: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages: Edit), CLOUDFLARE_ACCOUNT_ID
+# Environment secrets (per profile): WEB_PASSWORD_HASH, WEB_TOTP_SECRET, WEB_SESSION_SECRET
+#   (made on /setup), HERMES_API_KEY and PWIS_DOMAIN (same as the host's), optional
+#   OTHER_PROFILE_URL, GROQ_API_KEY (an environment value wins over a repository one).
+# See docs/DEPLOYMENT.md §4.
 on:
   push:
     branches: [main]
@@ -53,7 +53,7 @@ jobs:
     env:
       PROJECT: pwis-${{ matrix.profile }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     defaults:
       run:
         working-directory: web
@@ -63,7 +63,7 @@ jobs:
         working-directory: .
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "CLOUDFLARE_API_TOKEN or R2_ACCOUNT_ID not set: web deploy skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not set: web deploy skipped." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
@@ -84,25 +84,27 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         env:
           PWIS_PROFILE: ${{ matrix.profile }}
-          HERMES_URL: ${{ secrets.HERMES_URL }}
+          PWIS_DOMAIN: ${{ secrets.PWIS_DOMAIN }}
+          HERMES_URL_OVERRIDE: ${{ secrets.HERMES_URL }}
           HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
-          HERMES_ACCESS_CLIENT_ID: ${{ secrets.HERMES_ACCESS_CLIENT_ID }}
-          HERMES_ACCESS_CLIENT_SECRET: ${{ secrets.HERMES_ACCESS_CLIENT_SECRET }}
-          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
-          ALLOWED_EMAILS: ${{ secrets.WEB_ALLOWED_EMAILS }}
+          WEB_PASSWORD_HASH: ${{ secrets.WEB_PASSWORD_HASH }}
+          WEB_TOTP_SECRET: ${{ secrets.WEB_TOTP_SECRET }}
+          WEB_SESSION_SECRET: ${{ secrets.WEB_SESSION_SECRET }}
           OTHER_PROFILE_URL: ${{ secrets.OTHER_PROFILE_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           umask 077
           # Only set values are sent; a missing required one makes the app refuse access (fail-closed).
           node -e '
-            const keys = ["PWIS_PROFILE","HERMES_URL","HERMES_API_KEY","HERMES_ACCESS_CLIENT_ID","HERMES_ACCESS_CLIENT_SECRET",
-              "ACCESS_TEAM_DOMAIN","ACCESS_AUD","ALLOWED_EMAILS","OTHER_PROFILE_URL","GROQ_API_KEY"];
+            const e = process.env;
+            // Hermes is reached at the host Caddy address unless HERMES_URL overrides it.
+            e.HERMES_URL = e.HERMES_URL_OVERRIDE || (e.PWIS_DOMAIN ? "https://" + e.PWIS_DOMAIN : "");
+            const keys = ["PWIS_PROFILE","HERMES_URL","HERMES_API_KEY","WEB_PASSWORD_HASH","WEB_TOTP_SECRET",
+              "WEB_SESSION_SECRET","OTHER_PROFILE_URL","GROQ_API_KEY"];
             const out = {};
-            for (const k of keys) if (process.env[k]) out[k] = process.env[k];
+            for (const k of keys) if (e[k]) out[k] = e[k];
             require("fs").writeFileSync(process.env.RUNNER_TEMP + "/pages-secrets.json", JSON.stringify(out));
-            const missing = ["HERMES_URL","HERMES_API_KEY","ACCESS_TEAM_DOMAIN","ACCESS_AUD","ALLOWED_EMAILS"].filter((k) => !out[k]);
+            const missing = ["HERMES_URL","HERMES_API_KEY","WEB_PASSWORD_HASH","WEB_TOTP_SECRET","WEB_SESSION_SECRET"].filter((k) => !out[k]);
             if (missing.length) console.log("Not set yet (the app will refuse access until they are): " + missing.join(", "));
           ' | tee -a "$GITHUB_STEP_SUMMARY"
           npx --yes wrangler@4 pages secret bulk "$RUNNER_TEMP/pages-secrets.json" --project-name "$PROJECT"

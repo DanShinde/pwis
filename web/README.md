@@ -1,12 +1,12 @@
 # PWIS web app
 
-An installable PWA for chatting with Hermes from a phone or PC. One codebase, deployed **twice**: once for work and once for personal. Each copy has its own address, sign-in, Hermes key and browser storage, so nothing crosses between the two.
+An installable PWA for chatting with Hermes from a phone or PC. One codebase, deployed **twice**: once for work and once for personal. Each copy has its own address, sign-in, Hermes key and browser storage, so nothing crosses between the two. No part of it needs a card.
 
 | | Work | Personal |
 | --- | --- | --- |
 | Pages project | `pwis-work` | `pwis-personal` |
-| Address (example) | `work.pwis.<domain>` | `personal.pwis.<domain>` |
-| Talks to | `hermes-work` via its tunnel | `hermes-personal` via its tunnel |
+| Address | `pwis-work.pages.dev` | `pwis-personal.pages.dev` |
+| Talks to | `hermes-work` at `https://<PWIS_DOMAIN>` (Caddy) | `hermes-personal` at its own Caddy address |
 | Accent | cyan | pink |
 
 ## What it does
@@ -21,20 +21,22 @@ An installable PWA for chatting with Hermes from a phone or PC. One codebase, de
 ## How the pieces fit
 
 ```
-browser ──► Cloudflare Access (sign-in) ──► Pages project pwis-<profile>
-                                               │ functions/_middleware.js → lib/app.js
-                                               │   verifies the Access JWT again (fail-closed)
-                                               │   /api/* adds HERMES_API_KEY server-side
-                                               ▼
-                         Cloudflare Tunnel (hermes-<profile>.<domain>, Access service token)
-                                               ▼
-                                 hermes:8642 on that profile's VM (not published)
+browser ──► Pages project pwis-<profile>
+              │ functions/_middleware.js → lib/app.js
+              │   /login: password + authenticator code → signed 30-day session cookie
+              │   every other request needs that cookie (fail-closed)
+              │   /api/* adds HERMES_API_KEY server-side
+              ▼
+            https://<PWIS_DOMAIN> → Caddy on that profile's VM (Let's Encrypt, 443)
+              ▼
+            hermes:8642 (checks its own API key; not published)
 ```
 
-- Static files are served only after sign-in passes (the middleware wraps everything).
-- The browser only ever calls its own origin (`connect-src 'self'`). The Hermes key, the Access service token and the Groq key stay in the Pages project's secrets.
+- **Sign-in**: password (PBKDF2-SHA256, 100k rounds) plus a 6-digit TOTP code from an authenticator app. Each code works once. Five wrong tries lock sign-in for 15 minutes (per Cloudflare isolate). The session cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Strict`, HMAC-signed, and valid only for its own profile.
+- Only `/login`, `/setup`, `/api/login`, `/api/public` and their CSS, JS and icon are public. Everything else, static files included, needs a session.
+- The browser only ever calls its own origin (`connect-src 'self'`). The Hermes key and the Groq key stay in the Pages project's secrets.
 - Writes must come from the same origin with a JSON or audio body. Cross-site requests get a 403.
-- Browser cookies and the Access JWT are never forwarded to Hermes.
+- Browser cookies are never forwarded to Hermes.
 
 ## Run it locally (no VMs needed)
 
@@ -48,7 +50,7 @@ npm run dev          # both profiles, each with a mock Hermes
 npm test             # unit tests: sign-in checks, proxy isolation, markdown safety, SSE parsing
 ```
 
-The mock speaks Hermes' wire format: streamed chunks, `hermes.tool.progress`, `approval.request`, sessions, idempotency, health, and a Whisper stand-in. Try a message with **add** in it (it asks for approval), **slow** (slow stream) or **fail** (dropped connection). Locally the sign-in is replaced by a fixed dev user. Only `dev/server.mjs` can do that; the Pages code path has no switch for it.
+The mock speaks Hermes' wire format: streamed chunks, `hermes.tool.progress`, `approval.request`, sessions, idempotency, health, and a Whisper stand-in. Try a message with **add** in it (it asks for approval), **slow** (slow stream) or **fail** (dropped connection). Locally the sign-in is skipped. Only `dev/server.mjs` can skip it; the Pages code path has no switch for it. To try the real sign-in locally, make secrets on `http://localhost:8787/setup`, then run `node dev/server.mjs --real-auth --web-password-hash '…' --web-totp-secret … --web-session-secret …`.
 
 To point a local copy at a real Hermes instead:
 
@@ -61,12 +63,11 @@ node dev/server.mjs --profile work --port 8787 --hermes-url https://hermes-work.
 | Name | Required | Value |
 | --- | --- | --- |
 | `PWIS_PROFILE` | yes | `work` or `personal` |
-| `ACCESS_TEAM_DOMAIN` | yes | `https://<team>.cloudflareaccess.com` |
-| `ACCESS_AUD` | yes | the Access application's AUD tag for this profile's site |
-| `ALLOWED_EMAILS` | yes | comma-separated; empty means nobody gets in |
-| `HERMES_URL` | yes | `https://hermes-<profile>.<domain>` (this profile's tunnel hostname) |
+| `WEB_PASSWORD_HASH` | yes | from `/setup` |
+| `WEB_TOTP_SECRET` | yes | from `/setup` (also goes into your authenticator app) |
+| `WEB_SESSION_SECRET` | yes | from `/setup`; changing it signs out every device |
+| `HERMES_URL` | yes | `https://<PWIS_DOMAIN>` of this profile's VM (the workflow builds it from `PWIS_DOMAIN`) |
 | `HERMES_API_KEY` | yes | same value as `HERMES_API_KEY` on that VM (16+ chars) |
-| `HERMES_ACCESS_CLIENT_ID` / `_SECRET` | if the Hermes hostname is behind Access (recommended) | service token |
 | `OTHER_PROFILE_URL` | no | the other profile's site, for the Work / Personal switch |
 | `GROQ_API_KEY` | no | enables voice notes |
 | `HERMES_MODEL_LABEL` | no | label shown in the UI (default Nemotron 3.5 Super VL) |
@@ -76,9 +77,9 @@ The **Web app** workflow sets these from GitHub secrets and deploys. See `docs/D
 ## Layout
 
 ```
-public/            static app: index.html, css/, js/ (one module per concern), sw.js, icons/
+public/            static app: index.html, login.html, setup.html, css/, js/ (one module per concern), sw.js, icons/
 functions/         Pages middleware (one line: calls lib/app.js)
-lib/               app.js (routes, proxy, headers), auth.js (Access JWT check)
+lib/               app.js (routes, proxy, headers), auth.js (password, TOTP, session cookie)
 dev/               server.mjs, mock-hermes.mjs, run-local.mjs, make-icons.mjs
 test/              node --test suites
 ```
