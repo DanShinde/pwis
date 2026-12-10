@@ -54,7 +54,7 @@ See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the V
 ## Rules
 
 - No secrets in Git. Real values go in `.env` on the server only.
-- Always Free resources only. Never upgrade the Oracle account.
+- Always Free resources only. The Oracle account is upgraded to Pay As You Go only for capacity priority (DECISIONS 16), with a $1 budget alert and quotas that cap compute at the Always Free shapes.
 - Never expose Postgres, Redis, Docker or Hermes ports publicly. Only Caddy listens publicly (443), and Hermes enforces its own API key behind it.
 - A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.
