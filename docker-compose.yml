@@ -56,6 +56,14 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ALLOWED_USERS: ${TELEGRAM_ALLOWED_USERS:-}
+      # OpenAI-compatible API for the web app (web/). On only when a key is set.
+      # Bound inside the container on the edge network, never published: the
+      # web app reaches it through this host's Cloudflare tunnel (http://hermes:8642).
+      API_SERVER_ENABLED: ${HERMES_API_KEY:+true}
+      API_SERVER_KEY: ${HERMES_API_KEY:-}
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_PORT: "8642"
+      API_SERVER_MODEL_NAME: hermes-${PWIS_PROFILE}
     volumes:
       - hermes_data:/opt/data
       - ${VAULT_DIR:-./.vault-placeholder}:/opt/data/vault

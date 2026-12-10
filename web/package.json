@@ -1,0 +1,13 @@
+{
+  "name": "pwis-web",
+  "private": true,
+  "type": "module",
+  "description": "PWIS installable web app: one build, deployed once per profile on Cloudflare Pages",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "mock": "node dev/mock-hermes.mjs",
+    "dev": "node dev/run-local.mjs",
+    "test": "node --test test/*.test.mjs",
+    "icons": "node dev/make-icons.mjs"
+  }
+}

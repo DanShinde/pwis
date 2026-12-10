@@ -15,7 +15,7 @@ No host ever holds the other profile's database URL, bucket token, bot token or 
 ## 1. Accounts (once, in a browser)
 
 1. **Neon** (neon.com, free plan, no card): create projects `pwis-work` and `pwis-personal` in AWS Asia Pacific (Singapore). In each, rename the default database to `pwis` (or create it) and copy the **pooled** connection string.
-2. **Cloudflare** (free): R2 → create buckets `pwis-work` and `pwis-personal`, then one R2 API token per bucket with *Object Read & Write* on that bucket only. Zero Trust → Networks → Tunnels → create tunnels `pwis-work` and `pwis-personal` (Docker connector) and copy each token. Public hostnames are added in Phase 5, when the API exists.
+2. **Cloudflare** (free): R2 → create buckets `pwis-work` and `pwis-personal`, then one R2 API token per bucket with *Object Read & Write* on that bucket only. Zero Trust → Networks → Tunnels → create tunnels `pwis-work` and `pwis-personal` (Docker connector) and copy each token. Public hostnames are added in §4, for the web app.
 3. **OCI API key** for the launch workflow: Console → Profile → API keys → *Add API key* → generate and download the private key. Copy the user OCID, tenancy OCID and fingerprint from the config preview.
 4. **Telegram:** create two bots with @BotFather (`pwis_work`, `pwis_personal` or similar) and note each token. Get your numeric user id from @userinfobot.
 5. **Model keys:** NVIDIA (build.nvidia.com → API key), plus optional OpenRouter, Gemini (AI Studio) and Groq keys. Each host's `.env` holds them.
@@ -67,6 +67,7 @@ Then Settings → Environments → create `work` and `personal`, each with:
 | `CLOUDFLARE_TUNNEL_TOKEN` | that profile's tunnel |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | token scoped to that profile's bucket |
 | `BACKUP_PASSPHRASE` | `openssl rand -hex 32`; keep a copy offline |
+| `HERMES_API_KEY` | optional: turns on Hermes' API for the web app (§4) |
 
 Actions → **Deploy host** → *Run workflow* → `work`, then `personal`. It clones or updates the repo on the VM, writes `.env`, runs `setup-micro.sh`, starts the stack, applies migrations and posts `health.sh` output in the run summary. Run it again after any change to main or to a secret.
 
@@ -91,7 +92,33 @@ docker compose up -d
 
 Oracle's Ubuntu images only allow SSH inbound. With the tunnel, nothing else needs opening; you can remove the 443 rule from the security list.
 
-## 4. Backups and restore
+## 4. Web app (PWA)
+
+The web app in `web/` is deployed once per profile to Cloudflare Pages (free). Each copy reaches only its own Hermes, through that host's tunnel. Work through these steps once per profile, using `work` / `personal` in every name. Never reuse a key or token across the two.
+
+1. **Hermes API key.** Run `openssl rand -hex 32` (Hermes needs at least 16 characters). Add it as `HERMES_API_KEY` in the profile's GitHub Environment, then run **Deploy host** again. Hermes then serves its API on `hermes:8642` inside the VM, on no public port.
+2. **Tunnel hostname.** Zero Trust → Networks → Tunnels → `pwis-work` → *Public hostname* → `hermes-work.<domain>` → service `http://hermes:8642`.
+3. **Lock that hostname to the web app.** Zero Trust → Access → *Service auth* → create service token `pwis-web-work` and copy its client id and secret. Then go to Access → Applications → *Self-hosted* `hermes-work.<domain>` and add one policy: action *Service Auth*, include that token.
+4. **Sign-in for the site.** Access → Applications → *Self-hosted* `PWIS Work`, with hostnames `work.pwis.<domain>` and `pwis-work.pages.dev`. Add a policy that allows your email, with login by one-time PIN (email code). Copy the application's **AUD tag**. Your team domain is under Zero Trust → Settings → Custom pages (`https://<team>.cloudflareaccess.com`).
+5. **GitHub secrets.**
+
+   | Where | Secret | Value |
+   | --- | --- | --- |
+   | Repository | `CLOUDFLARE_API_TOKEN` | API token with *Account → Cloudflare Pages → Edit* |
+   | Repository | `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
+   | Repository | `WEB_ALLOWED_EMAILS` | your email (comma-separated for more) |
+   | Environment | `HERMES_URL` | `https://hermes-work.<domain>` |
+   | Environment | `HERMES_ACCESS_CLIENT_ID`, `HERMES_ACCESS_CLIENT_SECRET` | the step 3 token |
+   | Environment | `ACCESS_AUD` | the step 4 AUD tag |
+   | Environment | `OTHER_PROFILE_URL` | the other profile's site, e.g. `https://personal.pwis.<domain>` |
+
+   `R2_ACCOUNT_ID` (already set) is used as the Cloudflare account id. `GROQ_API_KEY` turns on voice notes.
+6. **Deploy.** Actions → **Web app** → *Run workflow*. It also runs on every push to `main` that touches `web/`. It creates the Pages projects `pwis-work` and `pwis-personal` if they are missing, sets each one's settings from its own environment, and deploys. Then, in each Pages project → *Custom domains*, add `work.pwis.<domain>` (or `personal…`).
+7. **Install.** Open the site on your phone, sign in with the emailed code, then *Add to Home screen* (Android Chrome: menu → *Install app*). Install both if you want both; they are separate apps.
+
+The app fails closed. If any of `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `WEB_ALLOWED_EMAILS` is missing, it serves nothing. The status page shows whether Hermes answers.
+
+## 5. Backups and restore
 
 `scripts/backup-r2.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.
 

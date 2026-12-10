@@ -1,0 +1,113 @@
+name: Web app
+
+# Tests web/ on every push and PR that touches it. On main (or by hand) it also
+# deploys the same build twice to Cloudflare Pages, once per profile, each
+# Pages project with only its own profile's settings:
+#   pwis-work      <- GitHub Environment "work"
+#   pwis-personal  <- GitHub Environment "personal"
+# Deploy is skipped (not failed) until CLOUDFLARE_API_TOKEN is set.
+#
+# Repository secrets: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages: Edit),
+#   R2_ACCOUNT_ID (the Cloudflare account id), ACCESS_TEAM_DOMAIN, WEB_ALLOWED_EMAILS
+# Environment secrets (per profile): HERMES_URL, HERMES_API_KEY, ACCESS_AUD,
+#   OTHER_PROFILE_URL; optional HERMES_ACCESS_CLIENT_ID, HERMES_ACCESS_CLIENT_SECRET,
+#   GROQ_API_KEY (an environment value wins over a repository one).
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [work, personal]
+    environment: ${{ matrix.profile }}
+    concurrency:
+      group: web-${{ matrix.profile }}
+      cancel-in-progress: false
+    env:
+      PROJECT: pwis-${{ matrix.profile }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Skip until Cloudflare is set up
+        id: gate
+        working-directory: .
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN or R2_ACCOUNT_ID not set: web deploy skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.gate.outputs.go == 'true'
+      - uses: actions/setup-node@v5
+        if: steps.gate.outputs.go == 'true'
+        with:
+          node-version: 22
+
+      - name: Create the Pages project if missing
+        if: steps.gate.outputs.go == 'true'
+        run: npx --yes wrangler@4 pages project create "$PROJECT" --production-branch main 2>&1 | tail -2 || true
+
+      - name: Set this profile's settings
+        if: steps.gate.outputs.go == 'true'
+        env:
+          PWIS_PROFILE: ${{ matrix.profile }}
+          HERMES_URL: ${{ secrets.HERMES_URL }}
+          HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
+          HERMES_ACCESS_CLIENT_ID: ${{ secrets.HERMES_ACCESS_CLIENT_ID }}
+          HERMES_ACCESS_CLIENT_SECRET: ${{ secrets.HERMES_ACCESS_CLIENT_SECRET }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+          ALLOWED_EMAILS: ${{ secrets.WEB_ALLOWED_EMAILS }}
+          OTHER_PROFILE_URL: ${{ secrets.OTHER_PROFILE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          umask 077
+          # Only set values are sent; a missing required one makes the app refuse access (fail-closed).
+          node -e '
+            const keys = ["PWIS_PROFILE","HERMES_URL","HERMES_API_KEY","HERMES_ACCESS_CLIENT_ID","HERMES_ACCESS_CLIENT_SECRET",
+              "ACCESS_TEAM_DOMAIN","ACCESS_AUD","ALLOWED_EMAILS","OTHER_PROFILE_URL","GROQ_API_KEY"];
+            const out = {};
+            for (const k of keys) if (process.env[k]) out[k] = process.env[k];
+            require("fs").writeFileSync(process.env.RUNNER_TEMP + "/pages-secrets.json", JSON.stringify(out));
+            const missing = ["HERMES_URL","HERMES_API_KEY","ACCESS_TEAM_DOMAIN","ACCESS_AUD","ALLOWED_EMAILS"].filter((k) => !out[k]);
+            if (missing.length) console.log("Not set yet (the app will refuse access until they are): " + missing.join(", "));
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4 pages secret bulk "$RUNNER_TEMP/pages-secrets.json" --project-name "$PROJECT"
+          rm -f "$RUNNER_TEMP/pages-secrets.json"
+
+      - name: Deploy
+        if: steps.gate.outputs.go == 'true'
+        run: npx --yes wrangler@4 pages deploy public --project-name "$PROJECT" --branch main --commit-dirty=true

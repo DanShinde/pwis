@@ -2,6 +2,26 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-10 — Web app (PWA), first version
+
+PHASE: Clients (web)
+STATUS: In Progress (built and tested against a mock Hermes; waits on the tunnel hostnames, Access apps and a Pages token)
+
+ACTIONS PERFORMED
+- Mockup reviewed and approved by Dan (DECISIONS 13).
+- `web/`: static PWA (chat per profile with live streaming, tool chips, approval card, offline outbox with idempotency keys, voice notes through Groq, status page, phone and desktop layouts, manifest per profile, service worker).
+- `web/lib/app.js` + `functions/_middleware.js`: every request signed in first (Cloudflare Access JWT re-verified, email allowlist, fail-closed). `/api/*` routes only to this profile's Hermes with server-side key and Access service token, a strict CSP, and same-origin-only writes.
+- `web/dev/`: mock Hermes with the real wire format (taken from hermes-agent's `api_server` source: `hermes.tool.progress` fields, `approval.request`, client-chosen `X-Hermes-Session-Id`), and a local runner for both profiles.
+- Compose: Hermes API server on `hermes:8642` when `HERMES_API_KEY` is set (not published). Deploy host writes `HERMES_API_KEY`. New workflow `web.yml` tests and deploys both Pages projects, and skips the deploy until `CLOUDFLARE_API_TOKEN` exists.
+
+VALIDATION (cloud dev container, Node 22, Playwright Chromium)
+- `npm test`: 23 passing (JWT signature, issuer, audience, expiry and allowlist cases; proxy forwards no cookies or JWT; input limits; cross-site writes refused; error mapping; health summary; markdown XSS; SSE parsing).
+- Browser run against both mocks: streamed answer with tool chips; approval card → allow → reply; offline message queued, then sent when back online; reload keeps history; personal origin shows none of the work chats; service worker registered; phone chat, history and status layouts. No console errors.
+- `docker compose config` with and without `HERMES_API_KEY`.
+- Not yet tested: real Hermes API on the VM, Cloudflare Access login, Pages deploy, install on Android.
+
+COST: none.
+
 ## 2026-12-10 — Phase 4: Hermes per profile
 
 PHASE: 4 Hermes

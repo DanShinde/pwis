@@ -8,3 +8,5 @@ __pycache__/
 node_modules/
 backups/
 .vault-placeholder/
+web/.wrangler/
+.dev.vars

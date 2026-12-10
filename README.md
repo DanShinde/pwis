@@ -6,7 +6,7 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, backups) is written and locally validated. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, backups) is written and locally validated. The web app (`web/`) runs locally against a mock Hermes and deploys to Cloudflare Pages once its keys exist. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
@@ -14,6 +14,7 @@ Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, ba
 | --- | --- | --- |
 | hermes | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
 | cloudflared | same VM; Cloudflare Tunnel, no inbound ports | one tunnel each |
+| web app (PWA) | Cloudflare Pages + Access, calls Hermes' API through the tunnel | `pwis-work` / `pwis-personal` project |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
 | Embeddings | Cloudflare Workers AI, bge-base (768 dims) | shared account |
@@ -21,23 +22,24 @@ Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, ba
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
-Clients: one Telegram bot per profile first, then a PWA in this repo. A Windows connector dials out to the API over a WebSocket.
+Clients: one Telegram bot per profile, and the PWA in `web/`. The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each behind its own Cloudflare Access sign-in and reaching only its own Hermes through that host's tunnel. A Windows connector dials out to the API over a WebSocket.
 
 Knowledge source: **MyVault**, the Obsidian vault in Git. Work content lives at the vault root, and personal content lives in `Personal/`.
 
 Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to OpenRouter `:free` models and Gemini. Groq Whisper transcribes Telegram voice notes. No paid providers without approval.
 
-## Repo layout (planned)
+## Repo layout
 
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), web (test + deploy the PWA)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
 scripts/             setup-micro, db-migrate, backup-r2, oci-launch, health
-docs/DEPLOYMENT.md   accounts, VM creation, host setup, backup and restore
+docs/DEPLOYMENT.md   accounts, VM creation, host setup, web app, backup and restore
+web/                 PWA: static app, Pages middleware (sign-in check + Hermes proxy), mock Hermes, tests
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
 connector/           Windows connector (Phase 8, planned)
@@ -45,7 +47,7 @@ connector/           Windows connector (Phase 8, planned)
 
 ## Quick start
 
-See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the VMs with the `OCI launch` workflow, then run `Deploy host` for each profile.
+See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the VMs with the `OCI launch` workflow, then run `Deploy host` for each profile. For the web app, see §4 there; to try it locally first: `cd web && npm run dev` (no install needed).
 
 ## Rules
 
