@@ -7,3 +7,4 @@ id_*
 __pycache__/
 node_modules/
 backups/
+.vault-placeholder/

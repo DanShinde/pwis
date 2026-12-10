@@ -23,6 +23,12 @@ for svc in $services; do
   if [ "$state" = "healthy" ]; then ok "$svc healthy"; else bad "$svc: ${state:-not running}"; fi
 done
 
+hstate=$(docker compose ps --format '{{.State}}' hermes 2>/dev/null)
+if [ "$hstate" = "running" ]; then ok "hermes running"; else bad "hermes: ${hstate:-not running}"; fi
+if docker compose logs --since 10m hermes 2>/dev/null | grep -q 'No usable credentials found'; then
+  bad "hermes reports missing model credentials (check NVIDIA_API_KEY in .env)"
+fi
+
 echo "Database"
 if [ -n "${DATABASE_URL:-}" ]; then
   ext=$(docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 \

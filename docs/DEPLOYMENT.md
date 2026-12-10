@@ -4,7 +4,7 @@ PWIS runs one profile per host. While Oracle has no A1 capacity in Mumbai, each 
 
 | Piece | Where | Per profile |
 | --- | --- | --- |
-| Hermes (Phase 4) + cloudflared | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
+| Hermes + cloudflared | Oracle E2.1.Micro, Mumbai | VM `pwis-work` / `pwis-personal` |
 | Postgres + pgvector | Neon, region `aws-ap-southeast-1` (Singapore) | project `pwis-work` / `pwis-personal` |
 | Embeddings | Cloudflare Workers AI `@cf/baai/bge-base-en-v1.5` (768 dims) | shared account, no stored data |
 | Files and backups | Cloudflare R2 | bucket `pwis-work` / `pwis-personal`, token scoped to that bucket |
@@ -17,7 +17,9 @@ No host ever holds the other profile's database URL, bucket token, bot token or 
 1. **Neon** (neon.com, free plan, no card): create projects `pwis-work` and `pwis-personal` in AWS Asia Pacific (Singapore). In each, rename the default database to `pwis` (or create it) and copy the **pooled** connection string.
 2. **Cloudflare** (free): R2 → create buckets `pwis-work` and `pwis-personal`, then one R2 API token per bucket with *Object Read & Write* on that bucket only. Zero Trust → Networks → Tunnels → create tunnels `pwis-work` and `pwis-personal` (Docker connector) and copy each token. Public hostnames are added in Phase 5, when the API exists.
 3. **OCI API key** for the launch workflow: Console → Profile → API keys → *Add API key* → generate and download the private key. Copy the user OCID, tenancy OCID and fingerprint from the config preview.
-4. **SSH key** for the VMs: `ssh-keygen -t ed25519 -f ~/.ssh/pwis` on your PC. The public half goes to GitHub, the private half stays on the PC.
+4. **Telegram:** create two bots with @BotFather (`pwis_work`, `pwis_personal` or similar) and note each token. Get your numeric user id from @userinfobot.
+5. **Model keys:** NVIDIA (build.nvidia.com → API key), plus optional OpenRouter, Gemini (AI Studio) and Groq keys. Each host's `.env` holds them.
+6. **SSH key** for the VMs: `ssh-keygen -t ed25519 -f ~/.ssh/pwis` on your PC. The public half goes to GitHub, the private half stays on the PC.
 
 ## 2. Create the VMs (GitHub Actions, no Console form)
 
@@ -53,6 +55,8 @@ docker compose up -d
 ./scripts/health.sh
 ```
 
+`docker compose up -d` starts `hermes-init` (copies `hermes/config.yaml` and `hermes/SOUL.<profile>.md` into the data volume), `hermes` (gateway with Telegram long-polling) and `cloudflared`. Send your bot a message to check it answers. On first start Hermes installs its `google` plugin from GitHub for the Gemini fallback; if that fails, run `docker compose exec hermes hermes plugins install google`.
+
 `setup-micro.sh` sets the time zone, adds 2 GB swap, installs Docker from Docker's apt repository, makes a sparse MyVault checkout (work: everything except `Personal/`; personal: `Personal/` only) and schedules the nightly backup. It is safe to run again.
 
 Oracle's Ubuntu images only allow SSH inbound. With the tunnel, nothing else needs opening; you can remove the 443 rule from the security list.
@@ -82,6 +86,7 @@ Volume archives in `volumes/` are restored with `tar -xzf` into the matching Doc
 
 | Service | Image | Memory limit | Ports |
 | --- | --- | --- | --- |
+| hermes | `nousresearch/hermes-agent:v1.0.0` | 800 MB + swap (idles at ~330 MB) | none |
 | cloudflared | `cloudflare/cloudflared:2026.12.0` | 64 MB | none |
 | postgres (local) | `pgvector/pgvector:1.0.0-pg18` | 768 MB | none; internal `db` network |
 | caddy (local) | `caddy:2.11.9-alpine` | 64 MB | 80, 443 |

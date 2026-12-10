@@ -6,13 +6,13 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 3: the per-host Compose stack is written and locally validated. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phase 4: the per-host Compose stack (Hermes gateway, tunnel, Neon migrations, backups) is written and locally validated. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
 | Piece | Where | Per profile |
 | --- | --- | --- |
-| hermes (Phase 4) | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
+| hermes | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
 | cloudflared | same VM; Cloudflare Tunnel, no inbound ports | one tunnel each |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
@@ -25,7 +25,7 @@ Clients: one Telegram bot per profile first, then a PWA in this repo. A Windows 
 
 Knowledge source: **MyVault**, the Obsidian vault in Git. Work content lives at the vault root, and personal content lives in `Personal/`.
 
-Models: free NVIDIA Nemotron (build.nvidia.com), with the free Gemini tier as fallback. No paid providers without approval.
+Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to OpenRouter `:free` models and Gemini. Groq Whisper transcribes Telegram voice notes. No paid providers without approval.
 
 ## Repo layout (planned)
 
@@ -39,7 +39,7 @@ postgres/init/       local profile first start: pwis_work + pwis_personal, one r
 scripts/             setup-micro, db-migrate, backup-r2, oci-launch, health
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, backup and restore
 api/                 Django REST API (Phase 5, planned)
-hermes/              Hermes configs per profile, no secrets (Phase 4, planned)
+hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
 connector/           Windows connector (Phase 8, planned)
 ```
 

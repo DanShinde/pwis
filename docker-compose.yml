@@ -13,7 +13,58 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+x-hermes-image: &hermes_image nousresearch/hermes-agent:v1.0.0
+
 services:
+  # Copies the repo's Hermes config and this profile's SOUL.md into the data
+  # volume on every start, so the repo stays the source of truth.
+  hermes-init:
+    image: alpine:3.23.8
+    restart: "no"
+    network_mode: none
+    environment:
+      PWIS_PROFILE: ${PWIS_PROFILE}
+      HERMES_UID: ${HERMES_UID:-1000}
+    volumes:
+      - hermes_data:/opt/data
+      - ./hermes:/src:ro
+    command:
+      - sh
+      - -euc
+      - |
+        install -m 600 /src/config.yaml /opt/data/config.yaml
+        install -m 644 "/src/SOUL.$${PWIS_PROFILE}.md" /opt/data/SOUL.md
+        chown "$${HERMES_UID}:$${HERMES_UID}" /opt/data/config.yaml /opt/data/SOUL.md
+    logging: *logging
+
+  hermes:
+    image: *hermes_image
+    restart: unless-stopped
+    command: ["gateway", "run"]
+    depends_on:
+      hermes-init:
+        condition: service_completed_successfully
+    environment:
+      # Run as the host user that owns the vault checkout (ubuntu = 1000).
+      HERMES_UID: ${HERMES_UID:-1000}
+      HERMES_GID: ${HERMES_UID:-1000}
+      HERMES_TIMEZONE: Asia/Kolkata
+      PWIS_PROFILE: ${PWIS_PROFILE}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USERS: ${TELEGRAM_ALLOWED_USERS:-}
+    volumes:
+      - hermes_data:/opt/data
+      - ${VAULT_DIR:-./.vault-placeholder}:/opt/data/vault
+    networks: [edge]        # outbound only: model APIs, Groq, Telegram long-polling
+    # 1 GB Micro host: cap RAM below the VM size and let swap absorb spikes.
+    mem_limit: 800m
+    memswap_limit: 2g
+    logging: *logging
+
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
@@ -102,6 +153,7 @@ networks:
     internal: true          # local profile only
 
 volumes:
+  hermes_data: {}           # Hermes home: config, SOUL, memories, sessions, skills
   caddy_data: {}
   caddy_config: {}
   pg_data: {}

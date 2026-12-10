@@ -2,6 +2,22 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-10 — Phase 4: Hermes per profile
+
+PHASE: 4 Hermes
+STATUS: In Progress (written and locally validated; needs keys and a VM)
+
+ACTIONS PERFORMED
+- `hermes` service: `nousresearch/hermes-agent:v1.0.0` (stable, amd64 + arm64), `gateway run`, data in the `hermes_data` volume (covered by `backup-r2.sh`), the profile's vault checkout mounted at `/opt/data/vault`, 800 MB RAM cap + swap, outbound only.
+- `hermes-init` one-shot copies `hermes/config.yaml` and `hermes/SOUL.<profile>.md` into the volume on every start.
+- `hermes/config.yaml`: NVIDIA Nemotron 3.5 Super VL primary; fallbacks OpenRouter Nemotron 3 Ultra `:free`, Gemini 3.8 Flash, Gemma 4 31B `:free`; Lightning `:free` for compression and titles; browser and image tools off; Groq Whisper STT.
+- SOUL files carry the work/personal scope and the no-ratings rule.
+
+VALIDATION (cloud dev container, amd64)
+- Gateway started under s6 and idled at 329 MB. With `HERMES_UID=1000` the in-container user was remapped to 1000 and could write to the vault mount.
+- `hermes config check`: schema 57 OK, no unknown keys. `hermes fallback check`: OpenRouter entries are config-OK (auth fails without keys); Gemini needs the `google` plugin, which Hermes installs from GitHub on start (blocked in this sandbox).
+- Not yet tested: real model calls, Telegram, Groq STT, the Micro VM. These need the keys.
+
 ## 2026-12-09 — Hosting switch: Micro pair + managed services
 
 PHASE: 3 Infrastructure foundation (re-targeted)
