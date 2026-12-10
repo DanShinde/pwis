@@ -16,10 +16,12 @@ case "$profile" in work|personal) ok "PWIS_PROFILE=$profile" ;; *) bad "PWIS_PRO
 
 echo "Containers"
 local_db=$(docker compose --profile local ps -q postgres 2>/dev/null)
-services="cloudflared"
+services=""
+[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && services="cloudflared"
 [ -n "$local_db" ] && services="$services caddy postgres"
+[ -z "$services" ] && echo "  skip cloudflared (no tunnel token yet)"
 for svc in $services; do
-  state=$(docker compose --profile local ps --format '{{.Health}}' "$svc" 2>/dev/null)
+  state=$(docker compose --profile local --profile tunnel ps --format '{{.Health}}' "$svc" 2>/dev/null)
   if [ "$state" = "healthy" ]; then ok "$svc healthy"; else bad "$svc: ${state:-not running}"; fi
 done
 
@@ -35,7 +37,7 @@ if [ -n "${DATABASE_URL:-}" ]; then
         sh -c 'psql "$DATABASE_URL" -tAc "select extversion from pg_extension where extname = '"'"'vector'"'"'"' 2>/dev/null)
   if [ -n "$ext" ]; then ok "DATABASE_URL reachable, pgvector $ext"; else bad "DATABASE_URL unreachable or pgvector missing (run scripts/db-migrate.sh)"; fi
 else
-  bad "DATABASE_URL not set"
+  echo "  skip (DATABASE_URL not set yet)"
 fi
 
 echo "Isolation"
@@ -46,7 +48,8 @@ elif [ -n "$profile" ] && grep -v '^[[:space:]]*#' .env 2>/dev/null | grep -qiE 
 else
   ok ".env holds no $other-profile names"
 fi
-if [ "${R2_BUCKET:-}" = "pwis-$profile" ]; then ok "R2 bucket is pwis-$profile"; else bad "R2_BUCKET is '${R2_BUCKET:-}', expected pwis-$profile"; fi
+if [ -z "${R2_ACCESS_KEY_ID:-}" ]; then echo "  skip R2 (not set up yet)"
+elif [ "${R2_BUCKET:-}" = "pwis-$profile" ]; then ok "R2 bucket is pwis-$profile"; else bad "R2_BUCKET is '${R2_BUCKET:-}', expected pwis-$profile"; fi
 if [ -n "${VAULT_DIR:-}" ] && [ -d "$VAULT_DIR/.git" ]; then
   if [ "$profile" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
     bad "work vault checkout contains Personal/"

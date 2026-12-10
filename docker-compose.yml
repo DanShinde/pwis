@@ -65,12 +65,15 @@ services:
     memswap_limit: 2g
     logging: *logging
 
+  # Only started with the `tunnel` profile (COMPOSE_PROFILES=tunnel in .env),
+  # i.e. once a Cloudflare tunnel exists. Telegram needs no inbound access.
   cloudflared:
+    profiles: [tunnel]
     image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
       TUNNEL_METRICS: 127.0.0.1:20241
     networks: [edge]
     mem_limit: 64m

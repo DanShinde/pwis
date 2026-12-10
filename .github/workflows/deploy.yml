@@ -7,8 +7,8 @@ name: Deploy host
 #   Repository secrets (shared): NVIDIA_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY,
 #     GROQ_API_KEY, PWIS_SSH_PRIVATE_KEY, VAULT_TOKEN, R2_ACCOUNT_ID, TELEGRAM_ALLOWED_USERS
 #   Environment secrets, one GitHub Environment per profile ("work", "personal"):
-#     PWIS_HOST (VM public IP), DATABASE_URL, TELEGRAM_BOT_TOKEN, CLOUDFLARE_TUNNEL_TOKEN,
-#     R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, BACKUP_PASSPHRASE
+#     PWIS_HOST (VM public IP), TELEGRAM_BOT_TOKEN; later DATABASE_URL, CLOUDFLARE_TUNNEL_TOKEN,
+#     R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, BACKUP_PASSPHRASE (all optional for a first deploy)
 #   An environment secret wins over a repository secret of the same name, so a
 #   profile can also get its own model key.
 on:
@@ -46,12 +46,16 @@ jobs:
           VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
         run: |
           missing=""
-          for v in PWIS_HOST SSH_KEY NVIDIA_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS DATABASE_URL CLOUDFLARE_TUNNEL_TOKEN VAULT_TOKEN; do
+          for v in PWIS_HOST SSH_KEY NVIDIA_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS VAULT_TOKEN; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
             echo "Missing for profile $PROFILE:$missing" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
           fi
+          # Optional for a first deploy; the bot runs without them and they are added later.
+          for v in DATABASE_URL CLOUDFLARE_TUNNEL_TOKEN; do
+            [ -n "${!v}" ] || echo "Not set yet (optional): $v" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Write .env
         env:
@@ -87,6 +91,7 @@ jobs:
             echo "HERMES_UID=1000"
             echo "VAULT_REPO=https://github.com/DanShinde/MyVault.git"
             echo "VAULT_DIR=/srv/pwis/vault"
+            if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then echo "COMPOSE_PROFILES=tunnel"; fi
           } > "$RUNNER_TEMP/pwis.env"
 
       - name: SSH setup
