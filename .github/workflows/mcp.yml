@@ -1,0 +1,32 @@
+name: Connector
+
+# Tests the Claude connector (mcp/) on every push and PR that touches it or the
+# sign-in code it shares with the web app. The image itself is built on each host
+# by `docker compose up --build` (Deploy host), so nothing is published here.
+on:
+  push:
+    branches: [main]
+    paths: ['mcp/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
+  pull_request:
+    paths: ['mcp/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Image builds
+        working-directory: .
+        run: docker build -q -f mcp/Dockerfile -t pwis-mcp:ci .

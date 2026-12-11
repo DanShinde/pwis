@@ -73,6 +73,47 @@ services:
     memswap_limit: 2g
     logging: *logging
 
+  # Claude connector (remote MCP server) for THIS profile: lets Claude Duet,
+  # claude.ai, Claude Desktop/mobile and Claude Code read this side of MyVault and
+  # propose captures that Dan approves. Behind Caddy at https://$PWIS_DOMAIN/mcp.
+  # Started with the `mcp` profile, which the deploy adds when MCP_TOKEN_SECRET is
+  # set. The personal host also needs MCP_PERSONAL_OPT_IN=yes. See docs/CONNECTOR.md.
+  mcp:
+    profiles: [mcp]
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    image: pwis-mcp:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_UID:-1000}"
+    environment:
+      PWIS_PROFILE: ${PWIS_PROFILE}
+      PWIS_DOMAIN: ${PWIS_DOMAIN:-}
+      MCP_PASSWORD_HASH: ${MCP_PASSWORD_HASH:-}
+      MCP_TOTP_SECRET: ${MCP_TOTP_SECRET:-}
+      MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET:-}
+      MCP_PERSONAL_OPT_IN: ${MCP_PERSONAL_OPT_IN:-no}
+      MCP_WRITES: ${MCP_WRITES:-propose}
+      MCP_INBOX_PATH: ${MCP_INBOX_PATH:-}
+      MCP_EXCLUDE: ${MCP_EXCLUDE:-}
+      MCP_PULL_MINUTES: ${MCP_PULL_MINUTES:-10}
+      VAULT_DIR: /vault
+      MCP_DATA_DIR: /data
+      MCP_GIT_CREDENTIALS: /run/vault-credentials
+    volumes:
+      - mcp_data:/data
+      # Same checkout Hermes uses; this profile's side only (sparse checkout).
+      - ${VAULT_DIR:-./.vault-placeholder}:/vault
+      # Git credential file written by setup-micro.sh, for pushing approved captures.
+      - ${VAULT_CREDENTIALS_FILE:-/dev/null}:/run/vault-credentials:ro
+    networks: [edge]        # Caddy reaches it on :8650; outbound only for git push
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    logging: *logging
+
   # Only started with the `tunnel` profile (COMPOSE_PROFILES=tunnel in .env),
   # i.e. once a Cloudflare tunnel exists. Telegram needs no inbound access.
   cloudflared:
@@ -170,3 +211,4 @@ volumes:
   caddy_data: {}
   caddy_config: {}
   pg_data: {}
+  mcp_data: {}              # connector: OAuth clients, refresh tokens (hashed), proposals, audit

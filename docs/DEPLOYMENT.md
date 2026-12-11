@@ -114,6 +114,10 @@ The web app in `web/` is deployed once per profile to Cloudflare Pages (free, no
 
 The app fails closed: if any of the three `WEB_*` secrets is missing, it serves nothing but the sign-in and setup pages. Five wrong tries lock sign-in for 15 minutes. Changing `WEB_SESSION_SECRET` signs out every device. Changing the password or authenticator means running step 2 again.
 
+## 4b. Claude connector (optional)
+
+To let Claude Duet, claude.ai or Claude Code use this profile's vault, add `MCP_PASSWORD_HASH`, `MCP_TOTP_SECRET` and `MCP_TOKEN_SECRET` to the profile's GitHub Environment and run **Deploy host** again. It needs `PWIS_DOMAIN`. Then add `https://<PWIS_DOMAIN>/mcp` as a custom connector in Claude. Full steps: `docs/CONNECTOR.md`.
+
 ## 5. Backups and restore
 
 `scripts/backup.sh` runs at 02:30 IST: `pg_dump` of the profile's Neon database plus every Docker volume of the profile's Compose project, encrypted with `BACKUP_PASSPHRASE` (AES-256, PBKDF2), uploaded to `backups/` in the profile's bucket, 14 days kept. Keep the passphrase somewhere offline.

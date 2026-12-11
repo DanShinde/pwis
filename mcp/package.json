@@ -1,0 +1,12 @@
+{
+  "name": "pwis-mcp",
+  "private": true,
+  "type": "module",
+  "description": "PWIS remote MCP server: one profile's vault for Claude connectors (Duet, claude.ai, Claude Code), OAuth sign-in, approval-gated writes",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node dev/run-local.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
