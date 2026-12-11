@@ -37,11 +37,11 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector), search (test vault search)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector), search (test vault search), search-check (sample search on a host)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
-scripts/             setup-micro, db-migrate, backup, oci-launch, health
+scripts/             setup-micro, db-migrate, backup, oci-launch, health, search-check
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, web app, backup and restore
 docs/RAILWAY.md      run one bot on Railway Free while Oracle has no capacity
 web/                 PWA: static app, Pages middleware (sign-in + Hermes proxy), mock Hermes, tests
