@@ -134,7 +134,7 @@ if ($whisperExe) {
 $existing = @($cfg.links | Where-Object { $_.profile -eq $LinkProfile }) | Select-Object -First 1
 if (-not $Url -and $existing) { $Url = $existing.url }
 if (-not $Url) { throw "Pass -Url https://<the $LinkProfile host>" }
-if (-not $Write.Count) { $Write = $(if ($existing) { @($existing.write) } elseif ($LinkProfile -eq 'work') { @('08-AI') } else { @('Personal') }) }
+if (-not $Write.Count) { $Write = $(if ($existing) { @($existing.write) } elseif ($LinkProfile -eq 'work') { @('*') } else { @('Personal') }) }
 $voiceDir = Join-Path $env:USERPROFILE ("PWIS\Voice\" + $(if ($LinkProfile -eq 'work') { 'Work' } else { 'Personal' }))
 New-Item -ItemType Directory -Force -Path $voiceDir | Out-Null
 $link = [pscustomobject]@{
