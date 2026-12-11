@@ -159,7 +159,15 @@ jobs:
           ssh_ 'test -d ~/pwis/.git || git clone -q https://github.com/DanShinde/pwis.git ~/pwis; cd ~/pwis && git fetch -q origin main && git reset -q --hard origin/main'
           scp -q -i ~/.ssh/pwis -o BatchMode=yes "$RUNNER_TEMP/pwis.env" "ubuntu@$PWIS_HOST:pwis/.env"
           # No MCP_TOKEN_SECRET secret: keep one generated on the host (survives redeploys, never leaves it).
-          ssh_ 'cd ~/pwis && if grep -qx "MCP_TOKEN_SECRET=\x27\x27" .env; then f=~/.pwis-mcp-token-secret; [ -s "$f" ] || (umask 077; openssl rand -hex 32 > "$f"); sed -i "s/^MCP_TOKEN_SECRET=.*/MCP_TOKEN_SECRET=\x27$(cat "$f")\x27/" .env; fi'
+          ssh_ 'bash -s' <<'EOS'
+          cd ~/pwis
+          if grep -q "^MCP_TOKEN_SECRET=''$" .env; then
+            f=~/.pwis-mcp-token-secret
+            [ -s "$f" ] || (umask 077; openssl rand -hex 32 > "$f")
+            sed -i "s/^MCP_TOKEN_SECRET=.*/MCP_TOKEN_SECRET='$(cat "$f")'/" .env
+            echo "MCP_TOKEN_SECRET taken from the host"
+          fi
+          EOS
           # Vault search key: made once on the host, shared by Hermes, the connector and the search service.
           ssh_ 'cd ~/pwis && f=~/.pwis-search-key; [ -s "$f" ] || (umask 077; openssl rand -hex 32 > "$f"); sed -i "s/^SEARCH_API_KEY=.*/SEARCH_API_KEY=\x27$(cat "$f")\x27/" .env'
           printf '%s' "$VAULT_TOKEN" | ssh_ 'cd ~/pwis && chmod 600 .env && VAULT_TOKEN=$(cat) ./scripts/setup-micro.sh'
