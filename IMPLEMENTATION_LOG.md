@@ -8,7 +8,7 @@ PHASE: Clients (Claude)
 STATUS: In Progress (built and tested locally and through Caddy; waits on a host with PWIS_DOMAIN and the three MCP_* secrets)
 
 ACTIONS PERFORMED
-- Dan asked to keep development going with future Claude Duet access in mind. Duet uses the connectors of the Claude account, so PWIS gets a remote MCP server per host instead of exposing the database or Hermes' key (DECISIONS 15).
+- Dan asked to keep development going with future Claude Duet access in mind. Duet uses the connectors of the Claude account, so PWIS gets a remote MCP server per host instead of exposing the database or Hermes' key (DECISIONS 18).
 - `mcp/`: dependency-free Node 22 server. Streamable HTTP MCP (stateless JSON, protocol 2025-11-25/06-18/03-26). OAuth 2.1 with RFC 9728 + 8414 metadata, CIMD (claude.ai only) and DCR, PKCE S256, redirect allowlist (claude.ai callback + loopback), 1 h access tokens bound to profile and URL, rotating 30-day refresh tokens with replay detection. Sign-in reuses the web app's password + TOTP code (`web/lib/auth.js`), with lockout and one-use codes.
 - Tools: `search_notes`, `read_note`, `list_notes`, `list_tasks` (Tasks-plugin emoji), `list_proposals`, `propose_capture`. Reads follow MyVault's layout (01-Daily … 08-AI) and cut Team Ratings and rating/feedback sections. Captures go to `08-AI/PWIS Inbox.md` only after approval on `/mcp/approvals` (separate sign-in), then are committed and pushed. The checkout is fast-forwarded every 10 min.
 - Compose `mcp` service (profile `mcp`, non-root, read-only, no caps, 128 MB), Caddy routes `/mcp`, `/oauth/*`, `/.well-known/oauth-*`. Deploy host writes the MCP_* settings and turns the profile on when `MCP_TOKEN_SECRET` + `PWIS_DOMAIN` are set (personal also needs `MCP_PERSONAL_OPT_IN=yes`); it now builds local images (`pull --ignore-buildable`, `up --build`). New workflow `mcp.yml` runs the tests and builds the image.
@@ -21,6 +21,40 @@ VALIDATION (cloud dev container, Node 22, Docker 29.9.3)
 - Not yet tested: a real claude.ai / Duet connection (needs a public HTTPS host), git push with the real vault token.
 
 COST: none.
+
+## 2026-12-11 — Work bot live on Azure
+
+PHASE: Hosting
+STATUS: Done for work (personal waits on its Telegram bot token)
+
+ACTIONS PERFORMED
+- Azure free account: resource group pwis-rg (Central India) with pwis-work (B2ats v2) and pwis-personal (B2pts v2), 64 GB P6 disks, Standard public IPs, one NSG (SSH only), $1 monthly budget alert.
+- PWIS_HOST saved per GitHub environment; SSH key and VAULT_TOKEN added by Dan.
+- Fixed Deploy host: .env values are now single-quoted, because the Neon URL's "&" broke `. ./.env` and hid DATABASE_URL.
+
+EVIDENCE
+- Deploy host (work) run 48744885124: migration 001 applied; health: hermes running, DATABASE_URL reachable (pgvector 0.8.7), backups configured, vault holds only the work side, no published ports, 481 MB free + 2 GB swap.
+
+COST: $0 inside the Azure free allowances.
+NEXT: personal TELEGRAM_BOT_TOKEN, then Deploy host (personal). Upgrade Azure to Pay As You Go before day 30.
+
+## 2026-12-10 — Railway bridge for the work bot
+
+PHASE: Hosting
+STATUS: In Progress (built and tested locally; waits on a Railway account, the `pwis-work` service + volume and the RAILWAY_TOKEN secret)
+
+ACTIONS PERFORMED
+- Oracle Mumbai out of capacity for A1 and E2.1.Micro (2026-12-10). Researched no-card hosts again; Railway Free is the only always-on option that fits one bot (DECISIONS 15).
+- `deploy/railway/`: single-container image (Hermes v1.0.0 + `hermes/`) and a start-up script that seeds config/SOUL and sparse-clones the profile's side of MyVault into the volume.
+- `.github/workflows/railway.yml`: copies secrets into the service variables through Railway's API (project token), then `railway up`.
+- `docs/RAILWAY.md`: setup and limits.
+
+EVIDENCE
+- Image built; container started with a test vault: config + SOUL seeded (owned by the Hermes user), work clone has `Work/` and no `Personal/`, personal clone has only `Personal/`; restart fast-forwards instead of re-cloning; idle memory 252 MiB.
+- actionlint clean.
+
+COST: none (Railway Free credit only; no card).
+NEXT: Dan creates the Railway service + token; run `Deploy to Railway` for work.
 
 ## 2026-12-10 — Web app (PWA), first version
 
