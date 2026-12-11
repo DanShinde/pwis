@@ -38,8 +38,8 @@ The database is deliberately **not** exposed. Neon holds only the search index t
 You need a host with `PWIS_DOMAIN` set and Caddy serving it (DEPLOYMENT §1 step 3 and §4 step 1).
 
 1. **Secrets.** In the profile's GitHub Environment (`work` first), add:
-   - `MCP_PASSWORD_HASH` and `MCP_TOTP_SECRET`: from the web app's `/setup` page. Reusing that profile's `WEB_PASSWORD_HASH` / `WEB_TOTP_SECRET` is fine, so one authenticator entry covers both.
-   - `MCP_TOKEN_SECRET`: `openssl rand -hex 32`.
+   - Nothing extra if the profile already has `WEB_PASSWORD_HASH` / `WEB_TOTP_SECRET`: the connector reuses them, so one authenticator entry covers both. For a separate login, add `MCP_PASSWORD_HASH` and `MCP_TOTP_SECRET` from the `/setup` page.
+   - `MCP_TOKEN_SECRET` is optional: when unset, Deploy host generates one on the VM and keeps it.
 2. **Deploy.** Actions → **Deploy host** → `work`. It adds `mcp` to `COMPOSE_PROFILES`, builds the image on the VM and starts it. Check that `https://<PWIS_DOMAIN>/.well-known/oauth-authorization-server` returns JSON.
 3. **Personal (optional, later).** Add the same three secrets to the `personal` environment, plus an environment **variable** `MCP_PERSONAL_OPT_IN` = `yes`, then deploy `personal`.
 
