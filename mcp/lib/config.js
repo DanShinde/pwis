@@ -50,5 +50,8 @@ export function loadConfig(env) {
     cimdHosts: String(env.MCP_CIMD_HOSTS || 'claude.ai').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
     pullMinutes: Math.max(0, Number(env.MCP_PULL_MINUTES ?? 10) || 0),
     port: Number(env.PORT || 8650),
+    // Vault search service on this host (search/): meaning + keyword. Empty = keyword only.
+    searchUrl: /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(env.SEARCH_URL || '').replace(/\/+$/, '')) ? String(env.SEARCH_URL).replace(/\/+$/, '') : '',
+    searchKey: String(env.SEARCH_API_KEY || ''),
   };
 }

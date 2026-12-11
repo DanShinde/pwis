@@ -121,6 +121,14 @@ export function createVault({ dir, profile, exclude = [] }) {
     };
   }
 
+  /** Whole redacted text of one allowed note, for the search indexer. Null when too big. */
+  async function readFull(input) {
+    const rel = cleanPath(input);
+    const abs = await resolveInside(rel);
+    const { text, tooBig, mtimeMs } = await loadText(rel, abs);
+    return tooBig ? null : { path: rel, text, mtimeMs };
+  }
+
   async function search(query, { limit = 8, folder = '' } = {}) {
     const terms = tokenize(query);
     if (!terms.length) throw new VaultError('query needs at least one word of 2+ characters');
@@ -185,7 +193,7 @@ export function createVault({ dir, profile, exclude = [] }) {
     return { total: out.length, today, tasks: out.slice(0, n) };
   }
 
-  return { root, allowed, cleanPath, listFiles, readNote, search, listNotes, listTasks };
+  return { root, allowed, cleanPath, isRatingFile, listFiles, readNote, readFull, search, listNotes, listTasks };
 }
 
 // ------------------------------------------------------------ helpers (exported for tests)

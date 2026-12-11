@@ -41,6 +41,26 @@ else
   echo "  skip (DATABASE_URL not set yet)"
 fi
 
+echo "Vault search"
+if [ -n "${DATABASE_URL:-}" ]; then
+  sstate=$(docker compose --profile search ps --format '{{.State}} {{.Health}}' search 2>/dev/null)
+  case "$sstate" in
+    "running healthy"|"running starting")
+      info=$(docker compose --profile search exec -T search node -e '
+        fetch("http://127.0.0.1:8660/healthz").then((r) => r.json()).then((j) => {
+          const i = j.index || {};
+          const last = i.lastError ? "last pass FAILED: " + i.lastError
+            : i.lastRun ? `last pass ${i.lastRun.embedded} embedded, ${i.lastRun.unchanged} unchanged in ${i.lastRun.seconds}s`
+            : i.running ? "first index pass running" : "no pass yet";
+          console.log(`${j.notes ?? "?"} notes, ${j.chunks ?? "?"} passages (${j.provider} ${j.model}); ${last}`);
+        }).catch((e) => console.log("healthz unreachable: " + e.message));' 2>/dev/null)
+      case "$info" in *FAILED*|*unreachable*) bad "search: $info" ;; *) ok "search ${sstate#running }: $info" ;; esac ;;
+    *) bad "search: ${sstate:-not running} (docker compose logs search)" ;;
+  esac
+else
+  echo "  skip (DATABASE_URL not set yet)"
+fi
+
 echo "Isolation"
 if [ -n "$local_db" ]; then
   echo "  skip .env check (local profile holds both databases by design)"
