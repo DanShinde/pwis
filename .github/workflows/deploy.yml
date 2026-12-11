@@ -11,7 +11,8 @@ name: Deploy host
 #     PWIS_HOST (VM public IP), TELEGRAM_BOT_TOKEN; later DATABASE_URL, BACKUP_PASSPHRASE,
 #     PWIS_DOMAIN (turns on Caddy HTTPS), HERMES_API_KEY (turns on Hermes' API for the web app),
 #     CLOUDFLARE_TUNNEL_TOKEN (all optional for a first deploy);
-#     MCP_PASSWORD_HASH, MCP_TOTP_SECRET, MCP_TOKEN_SECRET turn on the Claude connector
+#     MCP_PASSWORD_HASH, MCP_TOTP_SECRET (default: the WEB_* pair) turn on the Claude connector;
+#     MCP_TOKEN_SECRET is optional (made on the host)
 #     (needs PWIS_DOMAIN; personal also needs the MCP_PERSONAL_OPT_IN variable = yes).
 #     See docs/CONNECTOR.md.
 #   An environment secret wins over a repository secret of the same name, so a
@@ -79,8 +80,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
           HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
-          MCP_PASSWORD_HASH: ${{ secrets.MCP_PASSWORD_HASH }}
-          MCP_TOTP_SECRET: ${{ secrets.MCP_TOTP_SECRET }}
+          # The connector reuses the web app's sign-in unless it has its own.
+          MCP_PASSWORD_HASH: ${{ secrets.MCP_PASSWORD_HASH || secrets.WEB_PASSWORD_HASH }}
+          MCP_TOTP_SECRET: ${{ secrets.MCP_TOTP_SECRET || secrets.WEB_TOTP_SECRET }}
           MCP_TOKEN_SECRET: ${{ secrets.MCP_TOKEN_SECRET }}
           MCP_PERSONAL_OPT_IN: ${{ vars.MCP_PERSONAL_OPT_IN }}
           MCP_WRITES: ${{ vars.MCP_WRITES }}
