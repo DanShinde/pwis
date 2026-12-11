@@ -19,6 +19,8 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       # Must match model.default in hermes/config.yaml.
       NVIDIA_MODEL: nvidia/nemotron-3.5-super-vl-120b-a12b
+      # Must match EMBED_MODEL's default in search/lib/embed.js.
+      NVIDIA_EMBED_MODEL: nvidia/llama-nemotron-embed-1b-v2
     steps:
       - name: Check
         run: |
@@ -37,6 +39,15 @@ jobs:
             ids=$(curl -s --max-time 30 https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA_API_KEY" \
               | jq -r '.data[].id' | grep -i nemotron | sort | tr '\n' ' ')
             report "- NVIDIA Nemotron models available: ${ids:-none listed}"
+          fi
+          if [ -n "$NVIDIA_API_KEY" ]; then
+            # Vault search embeddings (search/): must return 768 numbers, the vault_chunks column size.
+            code=$(curl -s -o /tmp/emb.json -w '%{http_code}' --max-time 60 https://integrate.api.nvidia.com/v1/embeddings \
+              -H "Authorization: Bearer $NVIDIA_API_KEY" -H 'Content-Type: application/json' \
+              -d "{\"model\":\"$NVIDIA_EMBED_MODEL\",\"input\":[\"site acceptance test punch list\",\"FAT checklist\"],\"input_type\":\"passage\",\"dimensions\":768,\"encoding_format\":\"float\",\"truncate\":\"END\"}")
+            dims=$(jq -r '.data[0].embedding | length' /tmp/emb.json 2>/dev/null)
+            if [ "$code" = 200 ] && [ "$dims" = 768 ]; then report "- NVIDIA embeddings: OK ($NVIDIA_EMBED_MODEL, 768 dims)"
+            else report "- NVIDIA embeddings: FAILED, HTTP $code, dims ${dims:-?}: $(jq -r '.error.message // .detail // .message // empty' /tmp/emb.json 2>/dev/null | head -c 300)"; fail=1; fi
           fi
           chat OpenRouter https://openrouter.ai/api/v1/chat/completions "$OPENROUTER_API_KEY" "nvidia/nemotron-3-ultra-550b-a55b:free"
           chat Gemini https://generativelanguage.googleapis.com/v1beta/openai/chat/completions "$GEMINI_API_KEY" "gemini-3.8-flash"
