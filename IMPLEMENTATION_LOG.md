@@ -2,6 +2,20 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Windows connector (Dan's PC)
+
+PHASE: Clients (Windows)
+STATUS: In Progress until installed on Dan's PC and seen online on the work host
+
+ACTIONS PERFORMED
+- Plan item "Windows connector first: heartbeat, local whisper.cpp, allowlisted E:\Vault file ops" (DECISIONS 8, now 20). Built on the existing per-host connector instead of a new service: `mcp/lib/devices.js` adds `/device/heartbeat`, `/device/jobs` (25 s long-poll), `/device/jobs/<id>` (results) and `/device/transcripts`, with per-device tokens (hash only, profile in the token, add/remove on the approvals page). Caddy routes `/device/*` to the connector.
+- Connector tools `pc_status`, `pc_list_files`, `pc_read_file` (answered live by the PC, redacted twice, never stored) and `propose_pc_file_change` (create/append/replace/move, held for approval, then queued for the PC; text dropped once done). Approvals page: PC changes next to captures, device list with online state, whisper state and allowlists. `MCP_DEVICES=off` hides it all.
+- `connector/`: dependency-free Node 22 agent. Guard (side split, read/write allowlists, no `..`/drive/`:`/reserved names/symlinks/junctions, real path under the root, .md/.txt only, ratings cut, backups on replace, keeps CRLF). whisper.cpp runner (WAV/MP3/FLAC direct, ffmpeg for the rest) and a voice inbox that transcribes once, retries sends from a sidecar, and moves audio to Done/Failed. One link per profile with heartbeat, long-poll and backoff. `install.ps1`: no admin, downloads whisper.cpp + model, stores the token for the user only, writes `agent.json`, checks the link, starts hidden at sign-in. `docs/WINDOWS-CONNECTOR.md`.
+- CI (`mcp.yml`): agent tests on Linux and on `windows-latest` (junctions, case folding), installer parse check.
+
+VALIDATION (cloud dev container, Node 22)
+- `npm test` in `connector/`: 8 passing. `npm test` in `mcp/`: 27 passing, incl. 4 end-to-end tests of the real agent code against the real server (token lifecycle, profile binding, browser refusal, live redacted reads, approval-gated writes, PC-side allowlist refusal, idempotent voice transcripts, writes-off).
+
 ## 2026-12-11 — Vault search by meaning
 
 PHASE: Knowledge (search)

@@ -89,6 +89,7 @@ jobs:
           MCP_TOKEN_SECRET: ${{ secrets.MCP_TOKEN_SECRET }}
           MCP_PERSONAL_OPT_IN: ${{ vars.MCP_PERSONAL_OPT_IN }}
           MCP_WRITES: ${{ vars.MCP_WRITES }}
+          MCP_DEVICES: ${{ vars.MCP_DEVICES }}
           EMBED_PROVIDER: ${{ vars.EMBED_PROVIDER }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -124,6 +125,7 @@ jobs:
             kv MCP_TOKEN_SECRET "$MCP_TOKEN_SECRET"
             kv MCP_PERSONAL_OPT_IN "${MCP_PERSONAL_OPT_IN:-no}"
             kv MCP_WRITES "${MCP_WRITES:-propose}"
+            kv MCP_DEVICES "${MCP_DEVICES:-on}"
             kv VAULT_CREDENTIALS_FILE "/home/ubuntu/.pwis-vault-credentials"
             # Vault search: on with the database. Its key is made on the host (below).
             kv EMBED_PROVIDER "${EMBED_PROVIDER:-nvidia}"
