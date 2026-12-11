@@ -231,9 +231,49 @@ async function chatCompletions(req, res) {
   res.end('data: [DONE]\n\n');
 }
 
+// ---- mock of the host's vault data API (/webapi/*: tasks board, insights)
+const isoDay = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+let mockTasks = [
+  { path: '01-Daily/' + isoDay(-2) + '.md', line: 9, text: 'Send FAT report for [[A1562]]', due: isoDay(-2), priority: 'high', bucket: 'overdue', project: '01-Daily', recurring: false },
+  { path: '02-Projects/A1562.md', line: 14, text: 'Close punch item 4 with QA', due: isoDay(0), priority: 'highest', bucket: 'today', project: 'A1562', recurring: false },
+  { path: '02-Projects/Line 4.md', line: 22, text: 'Update the HMI alarm text #hmi', due: isoDay(2), priority: '', bucket: 'week', project: 'Line 4', recurring: false },
+  { path: '02-Projects/Line 4.md', line: 23, text: 'Weekly status to the customer 🔁 every week', due: isoDay(4), priority: 'medium', bucket: 'week', project: 'Line 4', recurring: true },
+  { path: '03-Meetings/Kickoff.md', line: 30, text: 'Book the follow-up review', due: isoDay(12), priority: '', bucket: 'later', project: '03-Meetings', recurring: false },
+  { path: '02-Projects/A1562.md', line: 18, text: 'Undated backlog thing', due: '', priority: '', bucket: 'undated', project: 'A1562', recurring: false },
+];
+let mockMood = null;
+function mockMetrics() {
+  const habits = Array.from({ length: 84 }, (_, i) => { const r = [null, 0, .33, .66, 1][(i * 7) % 5]; return { date: isoDay(i - 83), total: r == null ? 0 : 3, done: r == null ? 0 : Math.round(r * 3), ratio: r }; });
+  const mood = Array.from({ length: 30 }, (_, i) => ({ date: isoDay(i - 29), score: i % 3 ? 2 + (i % 4) : null }));
+  if (mockMood) mood[29].score = mockMood;
+  const weeks = Array.from({ length: 12 }, (_, i) => ({ week: `2026-W${39 + i}`, closed: [3, 5, 2, 8, 6, 4, 9, 7, 5, 10, 6, 4][i] }));
+  const projects = [{ project: 'A1562', days: 11, last: isoDay(0) }, { project: 'Line 4', days: 7, last: isoDay(-1) }, { project: 'Robot cell', days: 3, last: isoDay(-6) }];
+  return {
+    today: isoDay(0), tiles: { open: mockTasks.length, overdue: 1, dueToday: 1, undated: 1 }, weeks, habits, mood,
+    cadence: Array.from({ length: 14 }, (_, i) => ({ date: isoDay(i - 13), entries: [2, 5, 3, 0, 0, 4, 6, 3, 2, 5, 1, 0, 4, 3][i] })),
+    projects, moodToday: mockMood,
+    week: { week: weeks[11].week, from: isoDay(-4), to: isoDay(2), closed: 6, lastWeekClosed: 10, logEntries: 17, habits: habits.slice(-7), mood: mood.slice(-7), projects },
+  };
+}
+async function mockWebApi(req, res, url) {
+  if (req.headers.authorization !== `Bearer ${KEY}`) return send(res, 401, { error: 'unauthorised' });
+  const r = `${req.method} ${url.pathname}`;
+  const body = req.method === 'POST' ? JSON.parse((await readBody(req)).toString() || '{}') : {};
+  if (r === 'GET /webapi/tasks') return send(res, 200, { today: isoDay(0), total: mockTasks.length, tasks: mockTasks });
+  if (r === 'POST /webapi/tasks/done') { mockTasks = mockTasks.filter((t) => !(t.path === body.path && t.line === body.line)); return send(res, 200, { ok: true }); }
+  if (r === 'POST /webapi/tasks/snooze') { const t = mockTasks.find((x) => x.path === body.path && x.line === body.line); if (!t) return send(res, 409, { error: 'That task changed since the list was loaded. Refresh and try again.' }); t.due = isoDay(body.days); t.bucket = body.days === 1 ? 'week' : body.days === 3 ? 'week' : 'later'; return send(res, 200, { ok: true, due: t.due }); }
+  if (r === 'GET /webapi/metrics') return send(res, 200, mockMetrics());
+  if (r === 'POST /webapi/mood') { mockMood = body.score; return send(res, 200, { ok: true }); }
+  if (r === 'GET /webapi/onthisday') return send(res, 200, { today: isoDay(0), years: [{ path: '01-Daily/2025-12-11.md', date: '2025-12-11', yearsAgo: 1, excerpt: 'First conveyor sketch with the customer; agreed on zone buffers.' }], resurfaced: { path: '05-Ideas/Buffer zones.md', excerpt: 'Accumulation buffers between stations to absorb robot cycle jitter.' } });
+  if (r === 'GET /webapi/links') return send(res, 200, { today: isoDay(0), notes: [{ path: '02-Projects/A1562.md', candidates: [{ path: '05-Ideas/Buffer zones.md', why: 'close in meaning' }, { path: '04-People/Rohit G.md', why: 'mentioned, not linked' }] }] });
+  if (r === 'POST /webapi/links') return send(res, 200, { ok: true });
+  return send(res, 404, { error: 'not found' });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    if (url.pathname.startsWith('/webapi/')) return await mockWebApi(req, res, url);
     if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/v1/health')) {
       return send(res, 200, { status: 'ok' });
     }

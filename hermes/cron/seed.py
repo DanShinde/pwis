@@ -34,6 +34,19 @@ def main() -> int:
         if not job_id.startswith(PREFIX):
             raise SystemExit(f"cron seed: shipped job id {job_id!r} must start with {PREFIX!r}")
 
+    # Weather for the briefing: Open-Meteo, free and keyless, for BRIEFING_LOCATION.
+    place = os.environ.get("BRIEFING_LOCATION", "").strip()
+    weather = (
+        f"get today's forecast for {place} from Open-Meteo (free, no key): "
+        f"`curl -s 'https://geocoding-api.open-meteo.com/v1/search?count=1&name=<place, URL-encoded>'` for latitude/longitude, then "
+        "`curl -s 'https://api.open-meteo.com/v1/forecast?latitude=<lat>&longitude=<lon>&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia/Kolkata&forecast_days=1'`, "
+        "and turn it into a few words (sky from the WMO weather code, min to max °C, rain chance when 30% or more)."
+        if place else "no location is set (BRIEFING_LOCATION), so skip the weather."
+    ).replace("<place, URL-encoded>", place.replace(" ", "+").replace("'", "") if place else "")
+    for job in shipped.values():
+        if isinstance(job.get("prompt"), str):
+            job["prompt"] = job["prompt"].replace("{{WEATHER}}", weather)
+
     stamp = hermes_now().isoformat()
     with _jobs_lock():
         merged, seen = [], set()

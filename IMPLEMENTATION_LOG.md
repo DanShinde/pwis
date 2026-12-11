@@ -2,6 +2,21 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Rest of Obsitant: tasks board, insights, OKF, links, share, weather
+
+PHASE: Retire Obsitant (parity, part 2)
+STATUS: In Progress until checked on the work host
+
+ACTIONS PERFORMED
+- `mcp/lib/webapi.js`: `/webapi/tasks` (open tasks, bucketed), `tasks/done` (✅ today, 🔁 next occurrence above, Obsitant's rule set), `tasks/snooze` (1/3/7 days from the later of today and the due date), `metrics` (tiles, closed per ISO week, 12-week habit heatmap, 30-day mood, 14-day Work Log cadence, project activity, this week for the recap), `mood` (into today's note's `## 🎭 Mood`, never creates the note), `onthisday` (prior years, a month ago, one older note close in meaning to this week's logs), `links` GET/POST (notes worked on this week, unlinked mentions + meaning neighbours, `- [[x]]` under `## 🔗 Related`). Bearer = `WEB_API_KEY` (= the profile's `HERMES_API_KEY`), browsers refused, writes serialised, each verified against the line shown and committed on its own. Daily notes found flat or in `YYYY-MM/` month folders (MyVault CLAUDE.md).
+- Caddy routes `/webapi/*` to the connector; Compose passes `WEB_API_KEY`.
+- Web app: Tasks and Insights views (`js/tasks.js`, `js/insights.js`), week recap story, `/api/vault/*` allowlisted proxy, manifest `share_target` + shortcuts. Inline styles avoided (the CSP has no `unsafe-inline`); custom properties set through the CSSOM.
+- Hermes: SOUL files point at MyVault's `CLAUDE.md` and `.claude/skills/`, task default due date per the vault rule, OKF upkeep rule. New job `pwis-work-okf-sync` (21:30). Briefing weather from Open-Meteo when `BRIEFING_LOCATION` is set (substituted by `seed.py`).
+
+VALIDATION (cloud dev container)
+- `npm test` in `mcp/`: 36 passing (8 new for the web API, incl. git commit + push, 409 on a stale line, refused side/ratings, recurring, month-folder dailies). `npm test` in `web/`: 38 passing (vault proxy allowlist, error mapping, share target).
+- `seed.py` in the Hermes image: three work jobs, OKF job next run 2026-12-11 21:30 +05:30, weather text substituted.
+- Browser check against the mock (phone + desktop): tick, snooze menu, toast, insights charts, mood, recap slides, + link; no console errors.
 ## 2026-12-11 — Captures follow the vault's rules; PC writes across the work side
 
 - Dan: `08-AI` is for AI ideas and information; PWIS needs to read everything (DECISIONS 22). Connector captures and PC voice notes now go to the Work Log of that day's daily note (`mcp/lib/daily.js`: template rendering for Periodic Notes/Templater date tokens, month-subfolder lookup, Work Log insert that keeps line endings), or to an existing note given as `target`. Personal keeps `Personal/PWIS Inbox.md`; `MCP_INBOX_PATH` still overrides.

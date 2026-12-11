@@ -57,6 +57,8 @@ services:
       HERMES_HOME: /opt/data
       HERMES_TIMEZONE: Asia/Kolkata
       PWIS_PROFILE: ${PWIS_PROFILE}
+      # Town for the briefing's weather line (Open-Meteo, keyless). Empty = no weather.
+      BRIEFING_LOCATION: ${BRIEFING_LOCATION:-}
     volumes:
       - hermes_data:/opt/data
       - ./hermes:/src:ro
@@ -135,6 +137,9 @@ services:
       MCP_INBOX_PATH: ${MCP_INBOX_PATH:-}
       MCP_EXCLUDE: ${MCP_EXCLUDE:-}
       MCP_PULL_MINUTES: ${MCP_PULL_MINUTES:-10}
+      # Web app data API (/webapi/*: tasks board, insights). The web app's server side
+      # calls it with this profile's Hermes API key; empty = refused.
+      WEB_API_KEY: ${HERMES_API_KEY:-}
       # Meaning search via the search service (empty = keyword search only).
       SEARCH_URL: ${SEARCH_URL:-}
       SEARCH_API_KEY: ${SEARCH_API_KEY:-}

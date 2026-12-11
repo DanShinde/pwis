@@ -80,3 +80,16 @@ export async function streamChat({ sessionId, message, idempotencyKey, image, si
   }
   if (!finished) throw new ApiError(502, 'The reply was cut off');
 }
+
+// Vault data (Tasks board, Insights) from this profile's host, through /api/vault/*.
+export async function vaultGet(sub) {
+  return (await check(await fetch(`/api/vault/${sub}`, opts()))).json();
+}
+
+export async function vaultPost(sub, body) {
+  return (await check(await fetch(`/api/vault/${sub}`, opts({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })))).json();
+}

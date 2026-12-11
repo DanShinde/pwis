@@ -25,6 +25,13 @@ helpers (`hermes/cron/seed.py`):
 | `pwis-<profile>-morning-briefing` | daily 06:30 | Overdue and due-today tasks (no `#habit`), yesterday's Work Log, projects gone quiet (mentioned 8 to 21 days ago, not in the last 7), open meeting actions from the last 14 days. About 140 words: greeting, **Focus today** top 3, overdue nudge, **Watch** line. Saved to `08-AI/Briefings/YYYY-MM-DD.md` (personal: `Personal/AI/Briefings/`). |
 | `pwis-<profile>-weekly-review` | Sunday 18:00 | Tasks closed this week, each day's Work Log and Tasks, habits, project movement. About 250 words in five sections. Saved to `08-AI/Weekly/YYYY-Www.md` (personal: `Personal/AI/Weekly/`). |
 
+| `pwis-work-okf-sync` | daily 21:30 | Reads the day's vault commits and updates the matching `.okf/` concept docs (MyVault's OKF rule: surgical edits, `timestamp` bumped, a line in `.okf/log.md`), then tells Dan in a few lines what it changed. Ignores `.okf/`, `08-AI/`, `09-Archives/` and people ratings. Silent on days with nothing to update. This replaces Obsitant's OKF approval card. |
+
+**Weather in the briefing**: set the GitHub variable `BRIEFING_LOCATION` (a town,
+e.g. `Pune`; repository or per environment) and run Deploy host. The briefing then
+asks Open-Meteo (free, no key) for the day's forecast and folds a few words into
+the greeting. Empty means no weather line.
+
 The personal jobs answer `[SILENT]` (Hermes then sends nothing) while `Personal/`
 has nothing to report.
 
@@ -52,6 +59,16 @@ the host's vault credentials file is mounted into the Hermes container at the
 path the checkout's `credential.helper` names, and `setup-micro.sh` sets a commit
 identity (`PWIS Hermes (<profile>)`) in the checkout. `scripts/health.sh` checks
 that Hermes can push (`git push --dry-run`).
+
+## Following MyVault's own rules
+
+The SOUL files tell Hermes to read MyVault's `CLAUDE.md` before its first write in
+a chat and to use the vault's own skills in `.claude/skills/` (`vault-journal`,
+`vault-capture`, `vault-meeting`, `new`, `today`). Where those differ from the
+SOUL lines, the vault wins: today's daily note is always flat, older months sit in
+`01-Daily/YYYY-MM/`, every new task carries a 📅 (today when none is given, and
+Hermes says so), and Hermes' own write-ups go to `08-AI/`. It also keeps `.okf/`
+current after changes that matter.
 
 ## Capture, including photos with text read out
 

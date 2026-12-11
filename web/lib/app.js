@@ -111,6 +111,18 @@ function manifest(profile) {
       { src: `/icons/${profile}-512.png`, sizes: '512x512', type: 'image/png' },
       { src: `/icons/${profile}-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
+    // "Share to PWIS" from other apps (Android): opens a new chat with the shared
+    // text or link in the message box, ready to send or edit.
+    share_target: {
+      action: '/',
+      method: 'GET',
+      params: { title: 'share_title', text: 'share_text', url: 'share_url' },
+    },
+    shortcuts: [
+      { name: 'Tasks', url: '/#/tasks' },
+      { name: 'Insights', url: '/#/insights' },
+      { name: 'New chat', url: '/#/chat/new' },
+    ],
   };
 }
 
@@ -327,6 +339,39 @@ async function historyMessages(env, fetchImpl, id) {
   return json({ id, messages: normaliseMessages(r.body) });
 }
 
+// Vault data for the Tasks board and Insights, from this profile's connector on
+// the host (/webapi/*, same Caddy address, same Hermes key). Only these routes
+// are forwarded, and nothing from the browser but the JSON body.
+const VAULT_ROUTES = new Set([
+  'GET tasks', 'POST tasks/done', 'POST tasks/snooze', 'GET metrics', 'POST mood',
+  'GET onthisday', 'GET links', 'POST links',
+]);
+
+async function vaultApi(request, env, fetchImpl, sub) {
+  if (!VAULT_ROUTES.has(`${request.method} ${sub}`)) return json({ error: 'Not found' }, 404);
+  const base = hermesBase(env);
+  if (!base) return json({ error: 'This profile is not connected to its host yet' }, 503);
+  let body;
+  if (request.method === 'POST') {
+    body = await request.text();
+    if (body.length > 16000) return json({ error: 'Too large' }, 413);
+    try { JSON.parse(body); } catch { return json({ error: 'Expected JSON' }, 400); }
+  }
+  const { res, err } = await timed(fetchImpl, `${base}/webapi/${sub}`, {
+    method: request.method,
+    headers: hermesHeaders(env, body ? { 'content-type': 'application/json' } : {}),
+    ...(body ? { body } : {}),
+  }, request.method === 'POST' ? 60000 : 30000);
+  if (err) return json({ error: 'The vault service is unreachable' }, 502);
+  const data = await res.json().catch(() => null);
+  if (res.ok && data) return json(data);
+  // The host's own messages for these are written for Dan; anything else is generic.
+  if ([400, 404, 409, 413, 422].includes(res.status) && data && typeof data.error === 'string') {
+    return json({ error: data.error.slice(0, 300) }, res.status === 404 && /not found$/.test(data.error) ? 502 : res.status);
+  }
+  return json({ error: res.status === 401 || res.status === 502 ? 'The vault service is not set up on the host yet' : `The vault service answered ${res.status}` }, 502);
+}
+
 // The work profile's Today panel: what Hermes has scheduled and which chats
 // moved today. Each half fails on its own so one bad route doesn't blank both.
 async function today(env, profile, fetchImpl) {
@@ -484,6 +529,8 @@ export async function handleRequest(request, env, serveStatic, opts = {}) {
     res = await historyMessages(env, fetchImpl, decodeURIComponent(url.pathname.slice('/api/history/'.length)));
   } else if (route === 'GET /api/today') {
     res = await today(env, profile, fetchImpl);
+  } else if (url.pathname.startsWith('/api/vault/')) {
+    res = await vaultApi(request, env, fetchImpl, url.pathname.slice('/api/vault/'.length));
   } else if (route === 'POST /api/transcribe') {
     res = await transcribe(request, env, fetchImpl);
   } else if (isApi) {

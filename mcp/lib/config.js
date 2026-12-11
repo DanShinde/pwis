@@ -58,5 +58,8 @@ export function loadConfig(env) {
     searchKey: String(env.SEARCH_API_KEY || ''),
     // Windows connector (Dan's PC dials out with a per-device token). MCP_DEVICES=off hides it.
     devices: env.MCP_DEVICES !== 'off',
+    // Web app data API (/webapi/*): the web app's server side sends this profile's
+    // HERMES_API_KEY. Empty or short = the API answers 401 to everything.
+    webApiKey: String(env.WEB_API_KEY || ''),
   };
 }

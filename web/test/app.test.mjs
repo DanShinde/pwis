@@ -100,6 +100,34 @@ test('manifest is per profile', async () => {
   const m = await (await call('/manifest.webmanifest', { e: { ...env, PWIS_PROFILE: 'personal' } })).json();
   assert.equal(m.name, 'PWIS Personal');
   assert.match(m.icons[0].src, /personal-192/);
+  assert.deepEqual(m.share_target.params, { title: 'share_title', text: 'share_text', url: 'share_url' });
+  assert.equal(m.share_target.method, 'GET');
+});
+
+test('vault routes: allowlisted, this host only, key server-side, errors mapped', async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, init });
+    if (url.endsWith('/webapi/tasks/done')) return new Response(JSON.stringify({ error: 'That task changed since the list was loaded. Refresh and try again.' }), { status: 409 });
+    if (url.endsWith('/webapi/links')) return new Response('{"error":"unauthorised"}', { status: 401 });
+    return new Response(JSON.stringify({ today: '2026-12-11', tasks: [] }));
+  };
+  const ok = await call('/api/vault/tasks', { fetchImpl });
+  assert.equal(ok.status, 200);
+  assert.equal(seen[0].url, 'https://hermes-work.example.com/webapi/tasks');
+  assert.equal(seen[0].init.headers.authorization, 'Bearer k-work');
+  assert.equal(seen[0].init.method, 'GET');
+  const done = await call('/api/vault/tasks/done', { method: 'POST', body: { path: 'a.md', line: 1, text: 'x' }, fetchImpl });
+  assert.equal(done.status, 409);
+  assert.match((await done.json()).error, /changed since/);
+  assert.deepEqual(JSON.parse(seen[1].init.body), { path: 'a.md', line: 1, text: 'x' });
+  assert.equal((await call('/api/vault/links', { fetchImpl })).status, 502);
+  const before = seen.length;
+  for (const [m, p] of [['GET', '/api/vault/tasks/done'], ['POST', '/api/vault/metrics'], ['GET', '/api/vault/../mcp'], ['GET', '/api/vault/proposals']]) {
+    assert.equal((await call(p, { method: m, body: m === 'POST' ? {} : undefined, fetchImpl })).status, 404, `${m} ${p}`);
+  }
+  assert.equal(seen.length, before, 'nothing off the list reaches the host');
+  assert.equal((await call('/api/vault/mood', { method: 'POST', body: { score: 3 }, headers: { origin: 'https://evil.com' }, fetchImpl })).status, 403);
 });
 
 test('chat forwards only to this profile, with only server-side credentials', async () => {
