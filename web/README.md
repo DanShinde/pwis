@@ -17,6 +17,7 @@ An installable PWA for chatting with Hermes from a phone or PC. One codebase, de
 - **History sync**: the chat list is pulled from this profile's Hermes (`GET /api/sessions`), so chats from another device, Telegram or a scheduled job show up too, grouped by day and searchable. A transcript loads when you open the chat (`/api/sessions/{id}/messages`; only user and assistant text reaches the browser). Chats started outside the web app are read-only here, because Hermes ties a session to the surface that made it; sending starts a new chat.
 - **Today** (work profile only): a clock and greeting, three tiles (chats today, things waiting on you, next scheduled job), one-tap briefs ("Brief me on today", "Still open from yesterday", "Plan the rest of my day") that start a normal chat, Hermes' scheduled jobs as a timeline (`GET /api/jobs`), what is waiting on you (approvals, unsent messages, voice notes), and today's chats. Nothing on the panel calls the model until you tap a brief.
 - **Voice notes** (when `GROQ_API_KEY` is set): the browser records, with a live level meter and a timer; Groq Whisper transcribes on the server, and the text lands in the message box for you to check before sending. Offline, the recording waits in IndexedDB, is transcribed once you're back online, and then waits above the message box with **Use** / **Discard**. Nothing is sent without you pressing Send.
+- **Dial picker** ("Jump to a chat", the dial button in the header or Ctrl/Cmd+K): this profile's chats on a rotary dial. Items sit on an arc, turning 10° per step, with scale and opacity falling off from a bordered centre card. Ticks and a dotted ring turn with the wheel, and the top and bottom 16% fade out. Drag to turn it (with inertia and a soft snap), or use the scroll wheel or arrow keys. Type to filter, and tap the centre card or press Enter to open. A side panel previews the selected chat. It honours reduced motion.
 - **Status** page for this profile only: Hermes reachability and latency, Hermes' own readiness checks, model, voice.
 - Installable (manifest + service worker), phone and desktop layouts.
 
@@ -90,4 +91,4 @@ test/              node --test suites
 
 - Synced transcripts show text only: tool chips and approval cards are kept only for turns made in this browser.
 - Deleting or renaming a chat on Hermes from the app.
-- File and photo upload, live voice mode, and the dial picker.
+- File and photo upload, and live voice mode.

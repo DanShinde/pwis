@@ -1,9 +1,9 @@
 // PWIS service worker: keeps the app shell available offline so queued
 // messages can be written without a connection. /api/* is never cached.
-const CACHE = 'pwis-shell-2026-12-11.1';
+const CACHE = 'pwis-shell-2026-12-11.2';
 const SHELL = [
   '/', '/css/app.css', '/js/app.js', '/js/api.js', '/js/chat.js', '/js/markdown.js',
-  '/js/sse.js', '/js/status.js', '/js/store.js', '/js/voice.js', '/js/voicequeue.js', '/js/today.js', '/icons/icon.svg',
+  '/js/sse.js', '/js/status.js', '/js/store.js', '/js/voice.js', '/js/voicequeue.js', '/js/today.js', '/js/dial.js', '/js/picker.js', '/icons/icon.svg',
 ];
 
 self.addEventListener('install', (e) => {

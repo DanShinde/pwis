@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04070d">
 <meta name="color-scheme" content="dark">
-<meta name="build" content="2026-12-11.1">
+<meta name="build" content="2026-12-11.2">
 <title>PWIS</title>
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -34,6 +34,10 @@
     <a href="#/status" data-view="status">Status</a>
   </nav>
   <div class="top-right">
+    <button id="open-dial" class="dial-btn" type="button" aria-label="Jump to a chat (Ctrl+K)" title="Jump to a chat · Ctrl+K">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="1.6 2.2"/><circle cx="10" cy="10" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <kbd>Ctrl K</kbd>
+    </button>
     <span id="conn" class="conn" role="status"><i></i><span>Connecting…</span></span>
     <span id="avatar" class="avatar" title="">·</span>
   </div>
@@ -161,6 +165,33 @@
     <a class="btn" href="#/status">Open status</a>
     <button class="btn signout" type="button">Sign out</button>
   </aside>
+</div>
+
+<div id="picker" class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-h" hidden>
+  <div class="picker-panel">
+    <div class="picker-head">
+      <div>
+        <p class="eyebrow" id="picker-count"></p>
+        <h2 id="picker-h">Jump to a chat</h2>
+      </div>
+      <button id="picker-close" class="icon-btn ghost" type="button" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="search picker-search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <label class="sr" for="picker-filter">Filter chats</label>
+      <input id="picker-filter" type="search" placeholder="Type to filter" autocomplete="off" enterkeyhint="go">
+    </div>
+    <div class="picker-body">
+      <div id="picker-dial"></div>
+      <aside class="picker-side">
+        <div id="picker-detail" class="picker-detail" aria-live="polite"></div>
+        <button id="picker-open" class="gate-btn" type="button">Open</button>
+      </aside>
+    </div>
+    <p class="picker-hint">Drag or scroll to turn · tap the card or press Enter to open · Esc to close</p>
+  </div>
 </div>
 
 <nav class="bottom" aria-label="Sections">
