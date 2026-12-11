@@ -6,6 +6,7 @@ import { initChat, openChat, insertText } from './chat.js';
 import { initStatus, refresh } from './status.js';
 import { initVoice } from './voice.js';
 import { initToday, refreshToday } from './today.js';
+import { initPicker } from './picker.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -101,6 +102,7 @@ async function boot() {
   if (!me.hermesConfigured) setConn('warn', 'Hermes not set up');
   initChat(me);
   initToday(me);
+  initPicker();
   initStatus(setConn);
   initVoice(me.voice, insertText, (msg) => setConn('warn', msg));
   window.addEventListener('hashchange', route);
