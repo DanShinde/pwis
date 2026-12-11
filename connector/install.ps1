@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   - Copies the agent to %LOCALAPPDATA%\PWIS\agent
-  - Downloads whisper.cpp (whisper-bin-x64.zip, latest release) and a ggml model, unless -SkipWhisper
+  - Downloads whisper.cpp (whisper-bin-x64.zip from the newest release that has it) and a ggml model, unless -SkipWhisper
   - Saves this profile's device token to %LOCALAPPDATA%\PWIS\<profile>.token, readable by you only
   - Writes or updates %LOCALAPPDATA%\PWIS\agent.json (work and personal are separate links)
   - Checks the link (one heartbeat), then starts the agent hidden and at every sign-in
@@ -82,10 +82,16 @@ if (-not $SkipWhisper) {
   New-Item -ItemType Directory -Force -Path $WhisperDir | Out-Null
   $whisperExe = Get-ChildItem $WhisperDir -Recurse -Filter 'whisper-cli.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
   if (-not $whisperExe) {
-    Say 'downloading whisper.cpp (latest release, whisper-bin-x64.zip)'
-    $rel = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'pwis-installer' } 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest'
-    $asset = $rel.assets | Where-Object { $_.name -eq 'whisper-bin-x64.zip' } | Select-Object -First 1
-    if (-not $asset) { throw "whisper.cpp $($rel.tag_name) has no whisper-bin-x64.zip. Download a Windows build by hand into $WhisperDir and run again." }
+    Say 'downloading whisper.cpp (newest release that ships whisper-bin-x64.zip)'
+    # Some recent releases ship no binaries, so "latest" alone is not enough.
+    $releases = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'pwis-installer' } 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=30'
+    $rel = $null; $asset = $null
+    foreach ($r in $releases) {
+      if ($r.draft -or $r.prerelease) { continue }
+      $a = $r.assets | Where-Object { $_.name -eq 'whisper-bin-x64.zip' } | Select-Object -First 1
+      if ($a) { $rel = $r; $asset = $a; break }
+    }
+    if (-not $asset) { throw "No recent whisper.cpp release has whisper-bin-x64.zip. Download a Windows build by hand into $WhisperDir and run again." }
     $zip = Join-Path $env:TEMP 'pwis-whisper-bin-x64.zip'
     Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $zip
     Expand-Archive $zip -DestinationPath $WhisperDir -Force

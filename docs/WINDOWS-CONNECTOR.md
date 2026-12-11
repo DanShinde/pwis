@@ -46,8 +46,10 @@ Needs Node.js 22+ (`winget install OpenJS.NodeJS.LTS`). No admin rights.
    powershell -ExecutionPolicy Bypass -File install.ps1 -Profile work -Url https://pwis-work-dan.centralindia.cloudapp.azure.com
    ```
 
-   It asks for the token, downloads whisper.cpp (`whisper-bin-x64.zip`, latest release) and `ggml-base.bin` (multilingual, ~150 MB; `-Model small` for better accuracy), writes `%LOCALAPPDATA%\PWIS\agent.json`, checks the link, and starts the agent hidden, now and at every sign-in (a shortcut in the Startup folder).
+   It asks for the token, downloads whisper.cpp (`whisper-bin-x64.zip` from the newest release that has it; v1.9.4 to v1.9.6 ship no binaries) and `ggml-base.bin` (multilingual, ~150 MB; `-Model small` for better accuracy), writes `%LOCALAPPDATA%\PWIS\agent.json`, checks the link, and starts the agent hidden, now and at every sign-in (a shortcut in the Startup folder).
 3. The approvals page shows the device as **online**.
+
+Installed on Dan's PC on 2026-12-11 (whisper.cpp v1.9.2, `ggml-base.bin`, work link only).
 
 Personal later: add a device on the personal host's approvals page, then run the installer again with `-Profile personal -Url https://<personal host>`. Writes elsewhere: `-Write 08-AI,01-Daily`.
 
