@@ -2,6 +2,7 @@
 // message and gets one JSON answer (no SSE, no session id). That is enough for
 // tools, works behind Caddy and keeps the 1 GB host's memory flat.
 
+import { DeviceError, WRITE_OPS } from './devices.js';
 import { ProposalError } from './proposals.js';
 import { VaultError } from './vault.js';
 import { json } from './http.js';
@@ -121,13 +122,63 @@ export function toolDefs(cfg) {
       scope: 'vault.propose',
     });
   }
+  if (cfg.devices) {
+    const pathProp = { type: 'string', description: 'Vault-relative path on the PC, e.g. "08-AI/Plan.md"' };
+    defs.push(
+      {
+        name: 'pc_status',
+        title: "PC connector status",
+        description: "Shows whether Dan's Windows PC agent is online (heartbeat), its local whisper.cpp state, the folders it allows, and recent PC file changes with their state.",
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { title: 'PC connector status', ...READ },
+        scope: 'vault.read',
+      },
+      {
+        name: 'pc_list_files',
+        title: "List files on Dan's PC",
+        description: `Lists a folder of the ${side} as it is right now on Dan's PC (E:\\Vault), including edits not yet synced. Only folders the PC agent allows. Needs the PC online.`,
+        inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Vault-relative folder, "" for the top' } }, additionalProperties: false },
+        annotations: { title: "List files on Dan's PC", ...READ },
+        scope: 'vault.read',
+      },
+      {
+        name: 'pc_read_file',
+        title: "Read a file on Dan's PC",
+        description: "Reads one .md or .txt file from Dan's PC vault as it is right now. People-rating sections are cut. Needs the PC online.",
+        inputSchema: { type: 'object', properties: { path: pathProp, max_chars: { type: 'integer', minimum: 500, maximum: 100000, default: 20000 } }, required: ['path'], additionalProperties: false },
+        annotations: { title: "Read a file on Dan's PC", ...READ },
+        scope: 'vault.read',
+      },
+    );
+    if (cfg.writes === 'propose') {
+      defs.push({
+        name: 'propose_pc_file_change',
+        title: "Propose a file change on Dan's PC",
+        description: `Proposes a change to a .md/.txt file in Dan's PC vault: create (new file), append, replace (whole file; the PC keeps a backup) or move. Nothing changes until Dan approves it at ${cfg.base}/mcp/approvals; the PC then applies it, only inside its allowed write folders. Prefer propose_capture for simple tasks and notes. Use request_id to make retries safe.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            op: { type: 'string', enum: WRITE_OPS },
+            path: pathProp,
+            text: { type: 'string', description: 'File content (create/replace) or text to add (append). Not for move.' },
+            to: { type: 'string', description: 'New vault-relative path (move only)' },
+            request_id: { type: 'string' },
+          },
+          required: ['op', 'path'],
+          additionalProperties: false,
+        },
+        annotations: { title: "Propose a file change on Dan's PC", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        scope: 'vault.propose',
+      });
+    }
+  }
   return defs;
 }
 
 function rpcResult(id, result) { return json({ jsonrpc: '2.0', id, result }); }
 function rpcError(id, code, message, status = 200) { return json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status); }
 
-export function createMcp(cfg, { vault, proposals, audit, fetchImpl = fetch }) {
+export function createMcp(cfg, { vault, proposals, devices, audit, fetchImpl = fetch }) {
   const defs = toolDefs(cfg);
   const byName = new Map(defs.map((d) => [d.name, d]));
 
@@ -140,6 +191,13 @@ export function createMcp(cfg, { vault, proposals, audit, fetchImpl = fetch }) {
     propose_capture: async (a, auth) => {
       const p = await proposals.propose(a, auth.cid);
       return { ...p, approve_at: `${cfg.base}/mcp/approvals`, message: 'Proposed. Nothing is written until Dan approves it.' };
+    },
+    pc_status: () => devices.status(),
+    pc_list_files: (a) => devices.read('list', a),
+    pc_read_file: (a) => devices.read('read', a),
+    propose_pc_file_change: async (a, auth) => {
+      const j = await devices.proposeWrite(a, auth.cid);
+      return { ...j, approve_at: `${cfg.base}/mcp/approvals`, message: 'Proposed. Nothing changes on the PC until Dan approves it.' };
     },
   };
 
@@ -186,7 +244,7 @@ export function createMcp(cfg, { vault, proposals, audit, fetchImpl = fetch }) {
       await audit('tool', auth.cid, { tool: def.name, ok: true, ms: Date.now() - t0 });
       return { result: { content: [{ type: 'text', text: JSON.stringify(data, null, 1) }], structuredContent: data, isError: false } };
     } catch (e) {
-      const known = e instanceof VaultError || e instanceof ProposalError;
+      const known = e instanceof VaultError || e instanceof ProposalError || e instanceof DeviceError;
       await audit('tool', auth.cid, { tool: def.name, ok: false, ms: Date.now() - t0 });
       if (!known) console.error(`[mcp] ${def.name} failed:`, e);
       return { result: { content: [{ type: 'text', text: known ? e.message : 'Internal error; see the server log.' }], isError: true } };

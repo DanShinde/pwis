@@ -15,7 +15,8 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 | hermes | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
 | caddy (optional) | same VM; HTTPS for the web app via Let's Encrypt on 443 | one hostname each |
 | web app (PWA) | Cloudflare Pages; own sign-in (password + authenticator code); calls Hermes' API through Caddy | `pwis-work` / `pwis-personal` project |
-| mcp (Claude connector) | same VM, behind Caddy at `/mcp`; OAuth sign-in (password + authenticator code); read tools + approval-gated captures | one each; personal off by default |
+| mcp (Claude connector) | same VM, behind Caddy at `/mcp`; OAuth sign-in (password + authenticator code); read tools + approval-gated captures; Windows connector endpoints at `/device/*` | one each; personal off by default |
+| Windows connector | Dan's PC, outbound HTTPS only, per-device token; whisper.cpp locally | one link (token, allowlist) per profile |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
 | search (vault by meaning) | same VM: indexes this side of the vault into Neon every 15 min; meaning + keyword search for Hermes and the connector | one each, own index |
@@ -28,7 +29,7 @@ Each bot sends a morning briefing (06:30) and a Sunday weekly review to Dan on T
 
 Hermes and the connector find notes by meaning as well as by keyword through each host's `search` service (`docs/SEARCH.md`).
 
-Clients: one Telegram bot per profile, the PWA in `web/`, and Claude itself (Duet, claude.ai, Claude Code) through each host's connector in `mcp/` (see `docs/CONNECTOR.md`). The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector dials out to the API over a WebSocket.
+Clients: one Telegram bot per profile, the PWA in `web/`, and Claude itself (Duet, claude.ai, Claude Code) through each host's connector in `mcp/` (see `docs/CONNECTOR.md`). The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector on Dan's PC (`connector/`) dials out to its host's connector: heartbeat, local whisper.cpp transcription, and allowlisted file ops in `E:\Vault` with writes approved on the approvals page (see `docs/WINDOWS-CONNECTOR.md`).
 
 Knowledge source: **MyVault**, the Obsidian vault in Git. Work content lives at the vault root, and personal content lives in `Personal/`.
 
@@ -39,7 +40,7 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector), search (test vault search), search-check (sample search on a host)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector and the Windows agent, also on Windows), search (test vault search), search-check (sample search on a host)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
@@ -54,7 +55,8 @@ docs/SEARCH.md       how vault search works, what is indexed, re-indexing and sw
 docs/SCHEDULES.md    morning briefing, weekly review, Telegram push, capture and photo capture
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md + cron/ (shipped scheduled jobs per profile); no secrets
-connector/           Windows connector (Phase 8, planned)
+connector/           Windows connector: agent (heartbeat, whisper.cpp, allowlisted vault file ops), installer, tests
+docs/WINDOWS-CONNECTOR.md  how the PC agent is secured, installed and used
 deploy/railway/      single-container image for the Railway bridge host
 ```
 

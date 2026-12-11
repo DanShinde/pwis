@@ -130,6 +130,8 @@ services:
       MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET:-}
       MCP_PERSONAL_OPT_IN: ${MCP_PERSONAL_OPT_IN:-no}
       MCP_WRITES: ${MCP_WRITES:-propose}
+      # Windows connector endpoints (/device/*) and pc_* tools; off hides both.
+      MCP_DEVICES: ${MCP_DEVICES:-on}
       MCP_INBOX_PATH: ${MCP_INBOX_PATH:-}
       MCP_EXCLUDE: ${MCP_EXCLUDE:-}
       MCP_PULL_MINUTES: ${MCP_PULL_MINUTES:-10}

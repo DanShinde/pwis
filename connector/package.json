@@ -1,0 +1,12 @@
+{
+  "name": "pwis-connector",
+  "private": true,
+  "type": "module",
+  "description": "PWIS Windows connector: outbound heartbeat, local whisper.cpp transcription, allowlisted file ops in the vault",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node agent.mjs",
+    "check": "node agent.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  }
+}
