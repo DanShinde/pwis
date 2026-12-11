@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04070d">
 <meta name="color-scheme" content="dark">
-<meta name="build" content="2026-12-10.2">
+<meta name="build" content="2026-12-11.1">
 <title>PWIS</title>
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -30,6 +30,7 @@
   </div>
   <nav class="tabs" aria-label="Sections">
     <a href="#/chat" data-view="chat">Chat</a>
+    <a href="#/today" data-view="today">Today</a>
     <a href="#/status" data-view="status">Status</a>
   </nav>
   <div class="top-right">
@@ -44,9 +45,20 @@
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       New chat
     </button>
-    <div class="label">Recent · <span class="p-short"></span></div>
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <label class="sr" for="chat-search">Search chats</label>
+      <input id="chat-search" type="search" placeholder="Search chats" autocomplete="off">
+    </div>
+    <div class="label row-label">
+      <span>Chats · <span class="p-short"></span></span>
+      <button id="sync" class="sync" type="button" aria-label="Sync chats from Hermes" title="Sync chats from Hermes">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 01-9.7 3.5M2.5 8a5.5 5.5 0 019.7-3.5M12.5 1.5v3h-3M3.5 14.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <p id="sync-state" class="sync-state" role="status"></p>
     <ul id="chat-list" class="chat-list"></ul>
-    <p class="hint">Chats stay with this profile's Hermes only. The other profile is a separate app with its own sign-in.</p>
+    <p class="hint">Chats sync from this profile's Hermes only, including ones you started on Telegram. The other profile is a separate app with its own sign-in.</p>
   </aside>
 
   <main id="view-chat" class="view chat-view">
@@ -54,9 +66,20 @@
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 6a9 9 0 0112 0M4.5 8.5a5.5 5.5 0 017 0M7 11a2 2 0 012 0M2 2l12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       <span>No connection. Messages are queued and sent when you're back online.</span>
     </div>
+    <div id="readonly" class="readonly" hidden>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M5 7V5a3 3 0 016 0v2" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span></span>
+    </div>
     <div id="messages" class="messages" aria-live="polite"></div>
     <form id="composer" class="composer" autocomplete="off">
+      <div id="voice-queue" class="voice-queue" aria-label="Voice notes" hidden></div>
       <div class="box">
+        <div id="rec-bar" class="rec-bar" hidden>
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span class="rec-time mono">0:00</span>
+          <span class="rec-wave" aria-hidden="true"></span>
+          <button class="rec-cancel" type="button">Cancel</button>
+        </div>
         <label class="sr" for="composer-input">Message</label>
         <textarea id="composer-input" rows="1" maxlength="16000" placeholder="Message Hermes…" enterkeyhint="send"></textarea>
         <button id="mic" class="icon-btn" type="button" aria-label="Record a voice note" hidden>
@@ -69,6 +92,44 @@
       </div>
       <div class="foot"><span id="model-line"></span><span class="desk">Enter to send · Shift+Enter for a new line</span></div>
     </form>
+  </main>
+
+  <main id="view-today" class="view today-view" hidden>
+    <section class="today-hero">
+      <div>
+        <p class="eyebrow"><span id="today-date"></span></p>
+        <h1 id="today-hello">Today</h1>
+      </div>
+      <div class="hero-right">
+        <span id="today-clock" class="clock mono" aria-hidden="true"></span>
+        <button id="today-refresh" class="icon-btn ghost" type="button" aria-label="Refresh Today">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 01-9.7 3.5M2.5 8a5.5 5.5 0 019.7-3.5M12.5 1.5v3h-3M3.5 14.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+    <section class="stats" aria-label="At a glance">
+      <div class="stat"><span class="k">Chats today</span><b id="stat-chats">0</b><span class="s">on this profile</span></div>
+      <div class="stat"><span class="k">Waiting</span><b id="stat-wait">0</b><span class="s">on you: approvals, unsent, voice</span></div>
+      <div class="stat"><span class="k">Next job</span><b id="stat-next">–</b><span class="s" id="stat-next-sub"></span></div>
+    </section>
+    <section class="card briefs-card" aria-labelledby="briefs-h">
+      <h2 id="briefs-h">Ask Hermes</h2>
+      <div id="briefs" class="briefs"></div>
+    </section>
+    <div class="today-grid">
+      <section class="card" aria-labelledby="jobs-h">
+        <h2 id="jobs-h">Scheduled by Hermes</h2>
+        <ul id="today-jobs" class="timeline"></ul>
+      </section>
+      <section class="card" aria-labelledby="wait-h">
+        <h2 id="wait-h">Waiting on you</h2>
+        <ul id="today-waiting" class="waiting"></ul>
+      </section>
+      <section class="card" aria-labelledby="tchats-h">
+        <h2 id="tchats-h">Today's chats</h2>
+        <ul id="today-chats" class="tchats"></ul>
+      </section>
+    </div>
   </main>
 
   <main id="view-status" class="view status-view" hidden>
@@ -104,6 +165,7 @@
 
 <nav class="bottom" aria-label="Sections">
   <a href="#/chat" data-view="chat"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 4h12v9H8l-4 3V4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Chat</a>
+  <a href="#/today" data-view="today"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v4l2.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Today</a>
   <a href="#/history" data-view="history"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>History</a>
   <a href="#/status" data-view="status"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 10h4l2-5 4 10 2-5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Status</a>
 </nav>
