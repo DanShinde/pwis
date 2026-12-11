@@ -177,6 +177,9 @@ jobs:
           printf '%s' "$VAULT_TOKEN" | ssh_ 'cd ~/pwis && chmod 600 .env && VAULT_TOKEN=$(cat) ./scripts/setup-micro.sh'
           # Fresh login so a newly added docker group applies.
           ssh_ 'cd ~/pwis && docker compose pull -q --ignore-buildable && ./scripts/db-migrate.sh && docker compose up -d --build --remove-orphans'
+          # Caddy mounts caddy/Caddyfile as a single file. git replaces the file on pull, so a
+          # running Caddy keeps the old copy: recreate it when the two differ.
+          ssh_ 'cd ~/pwis && c=$(docker compose ps -q caddy); if [ -n "$c" ] && [ "$(sha256sum < caddy/Caddyfile)" != "$(docker exec "$c" cat /etc/caddy/Caddyfile | sha256sum)" ]; then echo "Caddyfile changed: recreating caddy"; docker compose up -d --force-recreate --no-deps caddy; fi'
           sleep 30
           ssh_ 'cd ~/pwis && ./scripts/health.sh' | tee -a "$GITHUB_STEP_SUMMARY"
 
