@@ -2,6 +2,22 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Work bot live on Azure
+
+PHASE: Hosting
+STATUS: Done for work (personal waits on its Telegram bot token)
+
+ACTIONS PERFORMED
+- Azure free account: resource group pwis-rg (Central India) with pwis-work (B2ats v2) and pwis-personal (B2pts v2), 64 GB P6 disks, Standard public IPs, one NSG (SSH only), $1 monthly budget alert.
+- PWIS_HOST saved per GitHub environment; SSH key and VAULT_TOKEN added by Dan.
+- Fixed Deploy host: .env values are now single-quoted, because the Neon URL's "&" broke `. ./.env` and hid DATABASE_URL.
+
+EVIDENCE
+- Deploy host (work) run 48744885124: migration 001 applied; health: hermes running, DATABASE_URL reachable (pgvector 0.8.7), backups configured, vault holds only the work side, no published ports, 481 MB free + 2 GB swap.
+
+COST: $0 inside the Azure free allowances.
+NEXT: personal TELEGRAM_BOT_TOKEN, then Deploy host (personal). Upgrade Azure to Pay As You Go before day 30.
+
 ## 2026-12-10 — Railway bridge for the work bot
 
 PHASE: Hosting
