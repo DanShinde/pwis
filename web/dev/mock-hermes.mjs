@@ -236,7 +236,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/openai/v1/audio/transcriptions' && req.method === 'POST') {
       if (req.headers.authorization !== `Bearer ${GROQ_KEY}`) return send(res, 401, { error: 'bad groq key' });
       const buf = await readBody(req);
-      return send(res, 200, { text: `Add batteries to my list (mock transcript of ${buf.length} bytes)` });
+      // Short clips (voice notes) add an item; longer ones (live voice) ask a question.
+      return send(res, 200, {
+        text: buf.length > 40000
+          ? 'What happened in the Line 4 changeover?'
+          : `Add batteries to my list (mock transcript of ${buf.length} bytes)`,
+      });
     }
     if (!authed(req)) return send(res, 401, { error: { message: 'Invalid API key' } });
 

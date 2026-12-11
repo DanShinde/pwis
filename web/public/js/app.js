@@ -7,6 +7,7 @@ import { initStatus, refresh } from './status.js';
 import { initVoice } from './voice.js';
 import { initToday, refreshToday } from './today.js';
 import { initPicker } from './picker.js';
+import { initLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -105,6 +106,7 @@ async function boot() {
   initPicker();
   initStatus(setConn);
   initVoice(me.voice, insertText, (msg) => setConn('warn', msg));
+  initLive(me.voice, (msg) => setConn('warn', msg));
   window.addEventListener('hashchange', route);
   route();
 
