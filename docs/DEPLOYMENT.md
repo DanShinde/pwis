@@ -96,7 +96,7 @@ Oracle's Ubuntu images only allow SSH inbound. When `PWIS_DOMAIN` is set, `setup
 
 The web app in `web/` is deployed once per profile to Cloudflare Pages (free, no card). Each copy has its own sign-in and reaches only its own Hermes, through that host's Caddy address. Do these steps once per profile, using `work` / `personal` in every name. Never reuse a password, key or secret across the two.
 
-1. **Turn on Hermes' API.** Run `openssl rand -hex 32` (Hermes needs 16+ characters) and add the result as `HERMES_API_KEY` in the profile's GitHub Environment. Check that `PWIS_DOMAIN` is set there too (e.g. `work-api.<domain>`, see §1 step 3), then run **Deploy host** again. Caddy then serves `https://work-api.<domain>`, and Hermes checks its key on every call.
+1. **Turn on Hermes' API.** Run `openssl rand -hex 32` (Hermes needs 16+ characters) and add the result as `HERMES_API_KEY` in the profile's GitHub Environment. Check that `PWIS_DOMAIN` is set there too (e.g. `work-api.<domain>`, see §1 step 3), then run **Deploy host** again. Caddy then serves `https://work-api.<domain>`, and Hermes checks its key on every call. (Hermes writes its own key into `/opt/data/.env` when it first starts without one, and that file would win; `hermes-init` removes that line whenever `HERMES_API_KEY` is set, so the GitHub key is the one checked.)
 2. **Make the sign-in secrets.** Open `https://pwis-work.pages.dev/setup` (or run `cd web && npm run dev` and open `http://localhost:8787/setup` before the first deploy). Pick the profile, type a password, and add the code to your authenticator app (Google Authenticator, Microsoft Authenticator or similar). The page works everything out in your browser and shows three values.
 3. **GitHub secrets.**
 
