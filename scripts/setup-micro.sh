@@ -65,8 +65,10 @@ if [ "$PWIS_PROFILE" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
   echo "ERROR: Personal/ is present in the work checkout"; exit 1
 fi
 
-step "Host firewall (Oracle Ubuntu images allow only SSH inbound)"
-if [ -n "${PWIS_DOMAIN:-}" ]; then
+step "Host firewall (Oracle Ubuntu images allow only SSH inbound; Azure's have no host rules)"
+if [ -n "${PWIS_DOMAIN:-}" ] && ! sudo iptables -S INPUT | grep -q -- '-j REJECT'; then
+  echo "no REJECT rule in INPUT: 443 already reachable at the host (cloud firewall decides)"
+elif [ -n "${PWIS_DOMAIN:-}" ]; then
   if ! sudo iptables -C INPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT 2>/dev/null; then
     sudo iptables -I INPUT 5 -p tcp --dport 443 -m state --state NEW -j ACCEPT
     sudo netfilter-persistent save >/dev/null 2>&1 || true
