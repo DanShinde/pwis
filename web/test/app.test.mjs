@@ -127,6 +127,31 @@ test('chat forwards only to this profile, with only server-side credentials', as
   assert.match(await res.text(), /\[DONE\]/);
 });
 
+test('chat sends one photo as an image part', async () => {
+  let seen;
+  const fetchImpl = async (url, init) => {
+    seen = { url, init };
+    return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const res = await call('/api/chat', {
+    method: 'POST', fetchImpl,
+    body: { sessionId: 'pwis-web-abc12345', message: 'Log this photo.', image },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(seen.init.body).messages, [{
+    role: 'user',
+    content: [{ type: 'text', text: 'Log this photo.' }, { type: 'image_url', image_url: { url: image } }],
+  }]);
+  const never = async () => { throw new Error('must not be called'); };
+  const base = { sessionId: 'pwis-web-abc12345', message: 'x' };
+  for (const bad of ['https://evil.com/x.jpg', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/jpeg;base64,<script>', 'data:text/html;base64,AAAA']) {
+    assert.equal((await call('/api/chat', { method: 'POST', body: { ...base, image: bad }, fetchImpl: never })).status, 400, bad);
+  }
+  const huge = 'data:image/jpeg;base64,' + 'A'.repeat(4_000_000);
+  assert.equal((await call('/api/chat', { method: 'POST', body: { ...base, image: huge }, fetchImpl: never })).status, 413);
+});
+
 test('chat input validation', async () => {
   const fetchImpl = async () => { throw new Error('must not be called'); };
   const bad = [

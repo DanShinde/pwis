@@ -2,6 +2,24 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Obsitant parity: briefing, weekly review, Telegram push, photo capture
+
+PHASE: Retire Obsitant (parity)
+STATUS: In Progress until the first scheduled run is seen on the work host
+
+ACTIONS PERFORMED
+- Compared Obsitant's features with PWIS. Built the gaps worth keeping, on free tiers only (DECISIONS 21, `docs/SCHEDULES.md`).
+- Hermes cron: `hermes/cron/jobs.{work,personal}.json` (morning briefing 06:30 daily, weekly review Sunday 18:00, Asia/Kolkata, `deliver: telegram`, saved under `08-AI/`). `hermes/cron/seed.py` merges them into Hermes' store with Hermes' own `merge_job_definition` in a new one-shot `hermes-cron-init` container (Hermes image, no network, uid 1000).
+- Push: `TELEGRAM_HOME_CHANNEL` = first `TELEGRAM_ALLOWED_USERS` id, written by Deploy host.
+- Vault writes: Hermes gets the host's vault credentials at the checkout's credential-helper path; `setup-micro.sh` sets a commit identity. Before this, Hermes had no push credentials in its container.
+- SOUL files: capture conventions from Obsitant (daily note from template, Work Log, Tasks with 📅/✅, ideas, meetings, project log, bookmarks) and photo capture with the text read out (`📖`).
+- Web app: camera button; photo shrunk in the browser (1600 px JPEG) and sent as an `image_url` part; thumbnail kept with the chat. `/api/chat` accepts one `data:image/(jpeg|png|webp)` up to 4 MB.
+- `health.sh`: lists `pwis-*` cron jobs, checks `TELEGRAM_HOME_CHANNEL` and that Hermes can push.
+
+VALIDATION (cloud dev container, Docker, nousresearch/hermes-agent:v1.0.0)
+- `seed.py` against an empty store: both jobs added, enabled, next runs 2026-12-12 06:30 and 2026-12-13 18:00 +05:30; `hermes cron list` reads them. Re-run keeps a paused job paused and leaves a non-`pwis-` job alone; switching profile removes the other profile's jobs.
+- Checked in the Hermes source: `[SILENT]` suppresses delivery; Telegram photos are cached under `cache/images/`, web API images as `api_<sha>` in the same cache; the cron platform gets the core tools (terminal, files).
+- `npm test` in `web/`: 37 passing (new: photo turn as image part; bad or oversized photos refused). Browser check against the mock: photo chip, send, thumbnail in the bubble, no console errors.
 ## 2026-12-11 — Windows connector (Dan's PC)
 
 PHASE: Clients (Windows)

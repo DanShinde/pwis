@@ -414,3 +414,11 @@ body.gate { align-items: center; justify-content: center; padding: 24px 20px; mi
 .row-btns > * { flex: 1 1 160px; }
 .link-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .info .signout, .status-view .signout { width: 100%; } .status-view .signout { max-width: 760px; }
+
+/* Photo attach: chip above the box, thumbnail inside a sent bubble */
+.photo-chip { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 6px 8px 6px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 13px; color: var(--mute); }
+.photo-chip[hidden] { display: none; }
+.photo-chip img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); flex: none; }
+.photo-chip span { flex: 1; min-width: 0; }
+.photo-x { flex: none; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.bubble .shot { display: block; max-width: 220px; max-height: 220px; border-radius: 10px; margin-bottom: 6px; border: 1px solid rgba(255, 255, 255, .12); }
