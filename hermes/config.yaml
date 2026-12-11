@@ -39,7 +39,6 @@ mcp_servers:
     headers:
       Authorization: "Bearer ${PWIS_SEARCH_KEY}"
     timeout: 60
-    connect_timeout: 10
     tools:
       resources: false
       prompts: false
