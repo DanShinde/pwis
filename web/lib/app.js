@@ -7,6 +7,7 @@
 // profile's Hermes, with a key that never reaches the browser.
 
 import { AuthError, COOKIE, login, readSession } from './auth.js';
+import { normaliseJobs, normaliseMessages, normaliseSessions } from './hermes-data.js';
 
 const PROFILES = {
   work: { name: 'PWIS Work', short: 'Work', color: '#38d3ff' },
@@ -286,6 +287,51 @@ async function health(env, profile, fetchImpl) {
   return json({ profile, checkedAt: new Date().toISOString(), overall, checks });
 }
 
+// Read-only views of this profile's Hermes: its session list, one session's
+// transcript, and its scheduled jobs. GET only; nothing is written.
+async function hermesGet(env, fetchImpl, path, ms = 10000) {
+  const base = hermesBase(env);
+  if (!base) return { error: json({ error: 'Hermes is not configured for this profile yet' }, 503) };
+  const { res } = await timed(fetchImpl, `${base}${path}`, { headers: hermesHeaders(env, { accept: 'application/json' }) }, ms);
+  if (!res) return { error: json({ error: 'Hermes is unreachable' }, 502) };
+  if (res.status === 404) return { error: json({ error: 'Not found on Hermes' }, 404), status: 404 };
+  if (!res.ok) return { error: json({ error: `Hermes answered ${res.status}` }, 502), status: res.status };
+  try {
+    return { body: await res.json() };
+  } catch {
+    return { error: json({ error: 'Hermes sent something unexpected' }, 502) };
+  }
+}
+
+async function history(env, fetchImpl) {
+  const r = await hermesGet(env, fetchImpl, '/api/sessions?limit=60');
+  if (r.error) return r.error;
+  return json({ sessions: normaliseSessions(r.body) });
+}
+
+async function historyMessages(env, fetchImpl, id) {
+  if (!SESSION_ID_RE.test(id)) return json({ error: 'Bad session id' }, 400);
+  const r = await hermesGet(env, fetchImpl, `/api/sessions/${encodeURIComponent(id)}/messages`);
+  if (r.error) return r.error;
+  return json({ id, messages: normaliseMessages(r.body) });
+}
+
+// The work profile's Today panel: what Hermes has scheduled and which chats
+// moved today. Each half fails on its own so one bad route doesn't blank both.
+async function today(env, profile, fetchImpl) {
+  if (profile !== 'work') return json({ error: 'Today is part of the work profile' }, 404);
+  const [jobs, sessions] = await Promise.all([
+    hermesGet(env, fetchImpl, '/api/jobs', 8000),
+    hermesGet(env, fetchImpl, '/api/sessions?limit=60', 8000),
+  ]);
+  return json({
+    checkedAt: new Date().toISOString(),
+    jobs: jobs.error ? null : normaliseJobs(jobs.body),
+    jobsError: jobs.error ? (jobs.status === 404 ? 'Hermes has no jobs API' : 'Could not load jobs') : null,
+    sessions: sessions.error ? null : normaliseSessions(sessions.body),
+  });
+}
+
 async function transcribe(request, env, fetchImpl) {
   if (!env.GROQ_API_KEY) return json({ error: 'Voice notes are not set up' }, 503);
   const type = (request.headers.get('content-type') || '').split(';')[0].trim();
@@ -421,6 +467,12 @@ export async function handleRequest(request, env, serveStatic, opts = {}) {
     res = await approval(request, env, fetchImpl);
   } else if (route === 'GET /api/health') {
     res = await health(env, profile, fetchImpl);
+  } else if (route === 'GET /api/history') {
+    res = await history(env, fetchImpl);
+  } else if (request.method === 'GET' && url.pathname.startsWith('/api/history/')) {
+    res = await historyMessages(env, fetchImpl, decodeURIComponent(url.pathname.slice('/api/history/'.length)));
+  } else if (route === 'GET /api/today') {
+    res = await today(env, profile, fetchImpl);
   } else if (route === 'POST /api/transcribe') {
     res = await transcribe(request, env, fetchImpl);
   } else if (isApi) {

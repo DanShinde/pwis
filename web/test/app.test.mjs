@@ -195,6 +195,7 @@ test('health summarises Hermes checks', async () => {
 
 test('unknown api routes 404 and never reach static files', async () => {
   assert.equal((await call('/api/sessions')).status, 404);
+  assert.equal((await call('/api/nope')).status, 404);
 });
 
 test('transcribe needs a Groq key and audio', async () => {

@@ -14,7 +14,9 @@ An installable PWA for chatting with Hermes from a phone or PC. One codebase, de
 - **Chat per profile**, with replies streaming in live. Tool chips show which vault tools Hermes used. Each chat maps to a Hermes session (`X-Hermes-Session-Id`), so Hermes keeps the history and the browser sends only the new message.
 - **Approval card**: when Hermes asks before acting (`approval.request` in the stream), the app shows *Allow once / Allow for this chat / Deny* and answers `POST /v1/runs/{id}/approval`. "Always" is not offered here.
 - **Offline outbox**: messages written offline are queued and sent in order once you're back online. Each carries an `Idempotency-Key`, so a retry never makes Hermes act twice.
-- **Voice notes** (when `GROQ_API_KEY` is set): the browser records, Groq Whisper transcribes on the server, and the text lands in the message box for you to check before sending.
+- **History sync**: the chat list is pulled from this profile's Hermes (`GET /api/sessions`), so chats from another device, Telegram or a scheduled job show up too, grouped by day and searchable. A transcript loads when you open the chat (`/api/sessions/{id}/messages`; only user and assistant text reaches the browser). Chats started outside the web app are read-only here, because Hermes ties a session to the surface that made it; sending starts a new chat.
+- **Today** (work profile only): a clock and greeting, three tiles (chats today, things waiting on you, next scheduled job), one-tap briefs ("Brief me on today", "Still open from yesterday", "Plan the rest of my day") that start a normal chat, Hermes' scheduled jobs as a timeline (`GET /api/jobs`), what is waiting on you (approvals, unsent messages, voice notes), and today's chats. Nothing on the panel calls the model until you tap a brief.
+- **Voice notes** (when `GROQ_API_KEY` is set): the browser records, with a live level meter and a timer; Groq Whisper transcribes on the server, and the text lands in the message box for you to check before sending. Offline, the recording waits in IndexedDB, is transcribed once you're back online, and then waits above the message box with **Use** / **Discard**. Nothing is sent without you pressing Send.
 - **Status** page for this profile only: Hermes reachability and latency, Hermes' own readiness checks, model, voice.
 - Installable (manifest + service worker), phone and desktop layouts.
 
@@ -50,7 +52,7 @@ npm run dev          # both profiles, each with a mock Hermes
 npm test             # unit tests: sign-in checks, proxy isolation, markdown safety, SSE parsing
 ```
 
-The mock speaks Hermes' wire format: streamed chunks, `hermes.tool.progress`, `approval.request`, sessions, idempotency, health, and a Whisper stand-in. Try a message with **add** in it (it asks for approval), **slow** (slow stream) or **fail** (dropped connection). Locally the sign-in is skipped. Only `dev/server.mjs` can skip it; the Pages code path has no switch for it. To try the real sign-in locally, make secrets on `http://localhost:8787/setup`, then run `node dev/server.mjs --real-auth --web-password-hash '…' --web-totp-secret … --web-session-secret …`.
+The mock speaks Hermes' wire format: streamed chunks, `hermes.tool.progress`, `approval.request`, sessions (with seeded Telegram and cron chats), `/api/sessions`, `/api/jobs`, idempotency, health, and a Whisper stand-in. Try a message with **add** in it (it asks for approval), **slow** (slow stream) or **fail** (dropped connection). Locally the sign-in is skipped. Only `dev/server.mjs` can skip it; the Pages code path has no switch for it. To try the real sign-in locally, make secrets on `http://localhost:8787/setup`, then run `node dev/server.mjs --real-auth --web-password-hash '…' --web-totp-secret … --web-session-secret …`.
 
 To point a local copy at a real Hermes instead:
 
@@ -79,13 +81,13 @@ The **Web app** workflow sets these from GitHub secrets and deploys. See `docs/D
 ```
 public/            static app: index.html, login.html, setup.html, css/, js/ (one module per concern), sw.js, icons/
 functions/         Pages middleware (one line: calls lib/app.js)
-lib/               app.js (routes, proxy, headers), auth.js (password, TOTP, session cookie)
+lib/               app.js (routes, proxy, headers), auth.js (password, TOTP, session cookie), hermes-data.js (session/job normalisers)
 dev/               server.mjs, mock-hermes.mjs, run-local.mjs, make-icons.mjs
 test/              node --test suites
 ```
 
 ## Not in this version
 
-- Chat history lives in each browser (Hermes keeps the full session). A history sync from Hermes' `/api/sessions` can come later.
-- Voice notes need a connection. They are not queued offline yet.
-- File and photo upload.
+- Synced transcripts show text only: tool chips and approval cards are kept only for turns made in this browser.
+- Deleting or renaming a chat on Hermes from the app.
+- File and photo upload, live voice mode, and the dial picker.

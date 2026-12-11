@@ -1,7 +1,7 @@
 // Chat view: message list, composer, streaming, approvals and the offline outbox.
 
 import * as store from './store.js';
-import { streamChat, approve, ApiError } from './api.js';
+import { streamChat, approve, getHistory, getHistoryMessages, ApiError } from './api.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,10 @@ let me = null;
 let current = null; // chat id, or null for a fresh, unsaved chat
 let active = null; // { chatId, controller }
 let flushing = false;
+let filter = '';
+let syncing = null;
+const loading = new Set(); // chat ids whose transcript is being fetched
+const SOURCE = { telegram: 'Telegram', cron: 'Scheduled', cli: 'Terminal', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp' };
 const SUGGEST = {
   work: ['What did I note yesterday?', 'List my open tasks this week', 'Summarise the latest project notes'],
   personal: ['What do I still need to buy?', 'What is coming up this week?', 'Add a reminder to my list'],
@@ -19,7 +23,7 @@ const CHOICE_LABEL = { once: 'Allow once', session: 'Allow for this chat', deny:
 
 export function initChat(profileInfo) {
   me = profileInfo;
-  for (const id of ['messages', 'composer', 'composer-input', 'send', 'chat-list', 'new-chat', 'offline', 'i-latency']) els[id] = $(id);
+  for (const id of ['messages', 'composer', 'composer-input', 'send', 'chat-list', 'new-chat', 'offline', 'i-latency', 'chat-search', 'sync', 'readonly', 'sync-state']) els[id] = $(id);
   els.input = els['composer-input'];
   els.input.placeholder = `Message ${me.name.replace('PWIS ', '')} Hermes…`;
 
@@ -36,6 +40,9 @@ export function initChat(profileInfo) {
   });
   els.input.addEventListener('input', autosize);
   els['new-chat'].addEventListener('click', () => { location.hash = '#/chat/new'; });
+  els['chat-search'].addEventListener('input', () => { filter = els['chat-search'].value.trim().toLowerCase(); renderList(); });
+  els.sync.addEventListener('click', () => syncHistory());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncHistory({ quiet: true }); });
 
   store.onChange(renderList);
   window.addEventListener('online', () => { setOffline(false); flushOutbox(); });
@@ -43,6 +50,7 @@ export function initChat(profileInfo) {
   setOffline(!navigator.onLine);
   renderList();
   flushOutbox();
+  syncHistory({ quiet: true });
 }
 
 export function openChat(id) {
@@ -51,7 +59,47 @@ export function openChat(id) {
   else current = (store.allChats()[0] || {}).id || null;
   renderList();
   renderMessages();
-  if (matchMedia('(pointer: fine)').matches) els.input.focus();
+  const chat = current && store.getChat(current);
+  if (chat && (chat.stub || chat.stale)) loadTranscript(chat.id);
+  if (matchMedia('(pointer: fine)').matches && !(chat && !store.isOwnSession(chat.sessionId))) els.input.focus();
+}
+
+export const currentChat = () => current;
+
+/** Pull this profile's session list from Hermes and merge it into the local list. */
+export function syncHistory({ quiet = false } = {}) {
+  if (!navigator.onLine || syncing) return syncing;
+  els.sync.classList.add('spin');
+  els['sync-state'].textContent = 'Syncing…';
+  syncing = getHistory()
+    .then(({ sessions }) => {
+      store.mergeRemote(sessions);
+      els['sync-state'].textContent = `Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      const chat = current && store.getChat(current);
+      if (chat && chat.stale) loadTranscript(chat.id);
+    })
+    .catch((err) => {
+      els['sync-state'].textContent = err.status === 404 ? 'History sync not available' : 'Sync failed';
+      if (!quiet) els['sync-state'].title = err.message || '';
+    })
+    .finally(() => { els.sync.classList.remove('spin'); syncing = null; });
+  return syncing;
+}
+
+async function loadTranscript(chatId) {
+  const chat = store.getChat(chatId);
+  if (!chat || loading.has(chatId) || !navigator.onLine) return;
+  loading.add(chatId);
+  if (chatId === current) renderMessages();
+  try {
+    const { messages } = await getHistoryMessages(chat.sessionId);
+    store.setTranscript(chatId, messages);
+  } catch {
+    // Keep whatever is local; the list still shows the chat.
+  } finally {
+    loading.delete(chatId);
+    if (chatId === current) renderMessages();
+  }
 }
 
 function autosize() {
@@ -61,6 +109,14 @@ function autosize() {
 
 function setOffline(off) {
   els.offline.hidden = !off;
+}
+
+/** Start a new chat with this message (used by Today), then show it. */
+export function startChat(text, title) {
+  current = null;
+  const id = send(text);
+  if (id && title) store.renameChat(id, `${title} · ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`);
+  if (id) location.hash = `#/chat/${id}`;
 }
 
 export function insertText(text) {
@@ -81,24 +137,49 @@ function when(ts) {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
+function dayGroup(ts) {
+  const d = new Date(ts);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.floor((today - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return 'This week';
+  if (diff < 31) return 'This month';
+  return 'Older';
+}
+
 function renderList() {
   const list = els['chat-list'];
-  const chats = store.allChats();
+  const all = store.allChats();
+  const chats = filter
+    ? all.filter((c) => c.title.toLowerCase().includes(filter) || c.messages.some((m) => m.content && m.content.toLowerCase().includes(filter)))
+    : all;
   list.replaceChildren();
   if (!chats.length) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'No chats yet.';
+    li.textContent = filter ? 'No chats match.' : 'No chats yet.';
     list.append(li);
     return;
   }
+  let group = '';
   for (const c of chats) {
+    const g = dayGroup(c.updatedAt);
+    if (g !== group) {
+      group = g;
+      const h = document.createElement('li');
+      h.className = 'group';
+      h.textContent = g;
+      list.append(h);
+    }
     const li = document.createElement('li');
     const a = document.createElement('a');
     a.href = `#/chat/${c.id}`;
     if (c.id === current) a.setAttribute('aria-current', 'true');
     const queued = c.messages.some((m) => m.status === 'queued');
-    a.innerHTML = `<span class="t">${escapeHtml(c.title)}</span><span class="w">${queued ? 'Waiting to send · ' : ''}${when(c.updatedAt)}</span>`;
+    const src = !store.isOwnSession(c.sessionId) ? SOURCE[c.source] || (c.source ? c.source[0].toUpperCase() + c.source.slice(1) : 'Other') : '';
+    a.innerHTML = `<span class="t">${escapeHtml(c.title)}</span><span class="w">${src ? `<b class="src">${escapeHtml(src)}</b>` : ''}${queued ? '<b class="q">Waiting to send</b>' : ''}${when(c.updatedAt)}</span>`;
     li.append(a);
     list.append(li);
   }
@@ -132,6 +213,19 @@ function welcome() {
 function renderMessages() {
   const chat = current && store.getChat(current);
   els.messages.replaceChildren();
+  const foreign = chat && !store.isOwnSession(chat.sessionId);
+  els.readonly.hidden = !foreign;
+  if (foreign) {
+    els.readonly.querySelector('span').textContent = `Started in ${SOURCE[chat.source] || chat.source || 'another app'}. You can read it here; sending starts a new chat.`;
+  }
+  if (chat && !chat.messages.length && (chat.stub || loading.has(chat.id))) {
+    const sk = document.createElement('div');
+    sk.className = 'skeleton';
+    sk.setAttribute('aria-label', 'Loading chat');
+    sk.innerHTML = navigator.onLine ? '<i></i><i></i><i></i>' : '<p class="muted">This chat lives on Hermes. Open it again when you are online.</p>';
+    els.messages.append(sk);
+    return;
+  }
   if (!chat || !chat.messages.length) {
     els.messages.append(welcome());
     return;
@@ -284,6 +378,7 @@ function send(text) {
   const message = String(text || '').trim();
   if (!message) return;
   let chat = current && store.getChat(current);
+  if (chat && !store.isOwnSession(chat.sessionId)) chat = null;
   if (!chat) {
     chat = store.newChat();
     current = chat.id;
@@ -299,6 +394,7 @@ function send(text) {
   });
   rerender(chat.id, userMsg);
   if (userMsg.status === 'sending') runTurn(chat.id, userMsg.id);
+  return chat.id;
 }
 
 function retryMessage(chatId, msgId) {
