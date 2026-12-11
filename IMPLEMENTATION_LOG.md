@@ -2,6 +2,40 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Work bot live on Azure
+
+PHASE: Hosting
+STATUS: Done for work (personal waits on its Telegram bot token)
+
+ACTIONS PERFORMED
+- Azure free account: resource group pwis-rg (Central India) with pwis-work (B2ats v2) and pwis-personal (B2pts v2), 64 GB P6 disks, Standard public IPs, one NSG (SSH only), $1 monthly budget alert.
+- PWIS_HOST saved per GitHub environment; SSH key and VAULT_TOKEN added by Dan.
+- Fixed Deploy host: .env values are now single-quoted, because the Neon URL's "&" broke `. ./.env` and hid DATABASE_URL.
+
+EVIDENCE
+- Deploy host (work) run 48744885124: migration 001 applied; health: hermes running, DATABASE_URL reachable (pgvector 0.8.7), backups configured, vault holds only the work side, no published ports, 481 MB free + 2 GB swap.
+
+COST: $0 inside the Azure free allowances.
+NEXT: personal TELEGRAM_BOT_TOKEN, then Deploy host (personal). Upgrade Azure to Pay As You Go before day 30.
+
+## 2026-12-10 — Railway bridge for the work bot
+
+PHASE: Hosting
+STATUS: In Progress (built and tested locally; waits on a Railway account, the `pwis-work` service + volume and the RAILWAY_TOKEN secret)
+
+ACTIONS PERFORMED
+- Oracle Mumbai out of capacity for A1 and E2.1.Micro (2026-12-10). Researched no-card hosts again; Railway Free is the only always-on option that fits one bot (DECISIONS 15).
+- `deploy/railway/`: single-container image (Hermes v1.0.0 + `hermes/`) and a start-up script that seeds config/SOUL and sparse-clones the profile's side of MyVault into the volume.
+- `.github/workflows/railway.yml`: copies secrets into the service variables through Railway's API (project token), then `railway up`.
+- `docs/RAILWAY.md`: setup and limits.
+
+EVIDENCE
+- Image built; container started with a test vault: config + SOUL seeded (owned by the Hermes user), work clone has `Work/` and no `Personal/`, personal clone has only `Personal/`; restart fast-forwards instead of re-cloning; idle memory 252 MiB.
+- actionlint clean.
+
+COST: none (Railway Free credit only; no card).
+NEXT: Dan creates the Railway service + token; run `Deploy to Railway` for work.
+
 ## 2026-12-10 — Web app (PWA), first version
 
 PHASE: Clients (web)

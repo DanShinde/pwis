@@ -6,7 +6,7 @@ PWIS is a ground-up rebuild that carries over what the earlier Obsitant project 
 
 ## Status
 
-Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, optional Caddy HTTPS) is written and locally validated. The web app (`web/`) runs locally against a mock Hermes and deploys to Cloudflare Pages once its keys exist. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
+Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, optional Caddy HTTPS) is written and locally validated. The web app (`web/`) runs locally against a mock Hermes and deploys to Cloudflare Pages once its keys exist. It needs the accounts and keys in `docs/DEPLOYMENT.md` to go live. Oracle has had no A1 capacity in Mumbai, so PWIS now targets one E2.1.Micro VM per profile, created by the `OCI launch` workflow, which also keeps retrying A1. Until a VM exists, the work bot can run on Railway's Free plan (`docs/RAILWAY.md`). See `IMPLEMENTATION_LOG.md` and `docs/DEPLOYMENT.md`.
 
 ## Architecture (target)
 
@@ -33,16 +33,18 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), web (test + deploy the PWA)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
 scripts/             setup-micro, db-migrate, backup, oci-launch, health
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, web app, backup and restore
+docs/RAILWAY.md      run one bot on Railway Free while Oracle has no capacity
 web/                 PWA: static app, Pages middleware (sign-in + Hermes proxy), mock Hermes, tests
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
 connector/           Windows connector (Phase 8, planned)
+deploy/railway/      single-container image for the Railway bridge host
 ```
 
 ## Quick start
@@ -52,7 +54,7 @@ See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the V
 ## Rules
 
 - No secrets in Git. Real values go in `.env` on the server only.
-- Always Free resources only. Never upgrade the Oracle account.
+- Always Free resources only. The Oracle account is upgraded to Pay As You Go only for capacity priority (DECISIONS 16), with a $1 budget alert and quotas that cap compute at the Always Free shapes.
 - Never expose Postgres, Redis, Docker or Hermes ports publicly. Only Caddy listens publicly (443), and Hermes enforces its own API key behind it.
 - A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.
