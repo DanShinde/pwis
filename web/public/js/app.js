@@ -5,6 +5,7 @@ import { getMe } from './api.js';
 import { initChat, openChat, insertText } from './chat.js';
 import { initStatus, refresh } from './status.js';
 import { initVoice } from './voice.js';
+import { initToday, refreshToday } from './today.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,16 +37,20 @@ function fatal(title, detail) {
 
 function route() {
   const [, view = 'chat', id] = location.hash.split('/');
-  const v = ['chat', 'status', 'history'].includes(view) ? view : 'chat';
+  const views = ['chat', 'status', 'history'];
+  if (document.documentElement.dataset.profile === 'work') views.push('today');
+  const v = views.includes(view) ? view : 'chat';
   document.body.dataset.view = v;
-  $('view-chat').hidden = v === 'status';
+  $('view-chat').hidden = v === 'status' || v === 'today';
   $('view-status').hidden = v !== 'status';
+  $('view-today').hidden = v !== 'today';
   for (const a of document.querySelectorAll('[data-view]')) {
     if (a.dataset.view === v || (v === 'history' && a.dataset.view === 'history')) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   if (v === 'chat') openChat(id);
   if (v === 'status') refresh();
+  if (v === 'today') refreshToday();
 }
 
 async function boot() {
@@ -95,6 +100,7 @@ async function boot() {
 
   if (!me.hermesConfigured) setConn('warn', 'Hermes not set up');
   initChat(me);
+  initToday(me);
   initStatus(setConn);
   initVoice(me.voice, insertText, (msg) => setConn('warn', msg));
   window.addEventListener('hashchange', route);

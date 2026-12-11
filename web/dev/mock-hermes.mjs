@@ -3,6 +3,7 @@
 //   GET  /health, /health/detailed, /v1/models
 //   POST /v1/chat/completions (stream, X-Hermes-Session-Id, hermes.tool.progress,
 //        approval.request), POST /v1/runs/{id}/approval
+//   GET  /api/sessions, /api/sessions/{id}/messages, /api/jobs (history + Today)
 //   POST /openai/v1/audio/transcriptions (stand-in for Groq Whisper)
 //
 //   node dev/mock-hermes.mjs --port 8642 --key dev-work-key --profile work
@@ -21,6 +22,49 @@ const PROFILE = args.profile || 'work';
 const GROQ_KEY = args['groq-key'] || 'dev-groq-key';
 
 const sessions = new Map(); // session id -> turn count
+const transcripts = new Map(); // session id -> { title, source, created, updated, messages[] }
+const now = () => Date.now() / 1000;
+
+function record(sessionId, role, content, source = 'api_server') {
+  let t = transcripts.get(sessionId);
+  if (!t) {
+    t = { title: role === 'user' ? content.slice(0, 60) : 'Chat', source, created: now(), updated: now(), messages: [] };
+    transcripts.set(sessionId, t);
+  }
+  t.messages.push({ id: `msg_${t.messages.length + 1}`, role, content, created_at: now() });
+  t.updated = now();
+}
+
+// Seed history so the History list and Today panel have something to show.
+(function seed() {
+  const h = 3600;
+  const seeds = PROFILE === 'work'
+    ? [
+        ['tg-7781203', 'telegram', 26 * h, 'Line 4 changeover notes', 'What happened in the Line 4 changeover?', 'It ran 40 minutes over plan; the servo on station 3 needed a parameter reload.'],
+        ['pwis-web-seeded-0001', 'api_server', 2 * h, 'Draft FAT checklist for Line 6', 'Draft a FAT checklist for Line 6', '1. Safety circuits\n2. Recipe download\n3. Alarm list review'],
+        ['cron-brief-0001', 'cron', 5 * h, 'Morning brief', 'Morning brief', '3 open tasks, 1 review booked at 16:00.'],
+      ]
+    : [
+        ['tg-9917', 'telegram', 30 * h, 'Weekend plans', 'What is on this weekend?', 'Car service reminder on Saturday, groceries list has 4 items.'],
+      ];
+  for (const [id, source, ago, title, q, a] of seeds) {
+    transcripts.set(id, {
+      title, source, created: now() - ago, updated: now() - ago + 60,
+      messages: [
+        { id: 'msg_1', role: 'user', content: q, created_at: now() - ago },
+        { id: 'msg_2', role: 'assistant', content: a, created_at: now() - ago + 30 },
+      ],
+    });
+  }
+})();
+
+const JOBS = PROFILE === 'work'
+  ? [
+      { id: 'job_brief', name: 'Morning brief from the daily note', schedule: { display: 'every weekday at 08:30' }, offset: -5, last_status: 'ok' },
+      { id: 'job_inbox', name: 'Sweep the Inbox folder into tasks', schedule: { display: 'every 2h' }, offset: 1.5, last_status: 'ok' },
+      { id: 'job_review', name: 'Weekly project review', schedule: { display: 'Fridays at 17:00' }, offset: 4, last_status: '' },
+    ]
+  : [];
 const idem = new Map(); // idempotency key -> answer text
 const approvals = new Map(); // run id -> resolve(choice)
 
@@ -109,6 +153,7 @@ async function chatCompletions(req, res) {
 
   const n = (sessions.get(sessionId) || 0) + 1;
   sessions.set(sessionId, n);
+  if (!(key && idem.has(key))) record(sessionId, 'user', user);
   const id = `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 24)}`;
   const delay = /slow/i.test(user) ? 120 : 25;
 
@@ -176,6 +221,7 @@ async function chatCompletions(req, res) {
   }
 
   if (key) idem.set(key, text);
+  record(sessionId, 'assistant', text);
   if (!(await streamText(res, id, text, delay))) return;
   res.write(chunk(id, null, 'stop'));
   res.end('data: [DONE]\n\n');
@@ -204,6 +250,28 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { object: 'list', data: [{ id: 'hermes-agent', object: 'model', owned_by: 'hermes' }] });
     }
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') return await chatCompletions(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/sessions') {
+      const list = [...transcripts.entries()]
+        .map(([id, t]) => ({ id, title: t.title, source: t.source, created_at: t.created, updated_at: t.updated, message_count: t.messages.length }))
+        .sort((a, b) => b.updated_at - a.updated_at);
+      return send(res, 200, { sessions: list.slice(0, Number(url.searchParams.get('limit') || 50)) });
+    }
+    const sm = url.pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/);
+    if (req.method === 'GET' && sm) {
+      const t = transcripts.get(decodeURIComponent(sm[1]));
+      if (!t) return send(res, 404, { error: { message: 'session not found' } });
+      return send(res, 200, { messages: [{ role: 'system', content: 'SOUL' }, ...t.messages] });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/jobs') {
+      const h = 3600;
+      return send(res, 200, {
+        jobs: JOBS.map(({ offset, ...j }) => ({
+          ...j, enabled: true,
+          next_run_at: offset > 0 ? now() + offset * h : now() + (24 + offset) * h,
+          last_run_at: offset < 0 ? now() + offset * h : null,
+        })),
+      });
+    }
     const m = url.pathname.match(/^\/v1\/runs\/([^/]+)\/approval$/);
     if (req.method === 'POST' && m) {
       const resolve = approvals.get(decodeURIComponent(m[1]));

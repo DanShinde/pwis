@@ -76,6 +76,66 @@ export function removeMessage(chatId, msgId) {
   save();
 }
 
+// Chats this app started have session ids beginning "pwis-web". Sessions from
+// Telegram, cron or other surfaces can be read here but not continued: Hermes
+// ties a session to the surface that made it.
+export const isOwnSession = (sessionId) => String(sessionId || '').startsWith('pwis-web');
+
+export const bySession = (sessionId) => chats.find((c) => c.sessionId === sessionId) || null;
+
+/**
+ * Merge Hermes' session list into the local one. New sessions become stub chats
+ * (no messages yet; the transcript loads when opened). Local chats keep their
+ * own transcript, and gain the server title if they still say "New chat".
+ */
+export function mergeRemote(sessions) {
+  let changed = false;
+  for (const s of sessions) {
+    const local = bySession(s.id);
+    if (local) {
+      local.remote = true;
+      local.source = s.source || local.source;
+      if (local.title === 'New chat' && s.title) { local.title = s.title; changed = true; }
+      if (s.updatedAt > local.updatedAt + 120000 && !local.messages.some((m) => m.status === 'queued' || m.status === 'sending')) {
+        local.stale = true; // Hermes has newer turns (e.g. from another device): reload on open
+        local.updatedAt = s.updatedAt;
+        changed = true;
+      }
+      continue;
+    }
+    chats.push({
+      id: uid('c'), sessionId: s.id, title: s.title || 'Untitled chat', source: s.source || '',
+      createdAt: s.createdAt || s.updatedAt || Date.now(), updatedAt: s.updatedAt || s.createdAt || Date.now(),
+      messages: [], remote: true, stub: true, count: s.count,
+    });
+    changed = true;
+  }
+  if (changed) save();
+  return changed;
+}
+
+/** Replace a chat's transcript with the one Hermes holds. */
+export function setTranscript(chatId, messages) {
+  const chat = getChat(chatId);
+  if (!chat) return null;
+  const pending = chat.messages.filter((m) => m.status === 'queued' || m.status === 'error');
+  chat.messages = [
+    ...messages.map((m) => ({ id: uid('m'), at: m.at || chat.createdAt, role: m.role, content: m.content, status: m.role === 'user' ? 'sent' : 'done', synced: true })),
+    ...pending,
+  ];
+  chat.stub = false;
+  chat.stale = false;
+  save();
+  return chat;
+}
+
+export function renameChat(id, title) {
+  const chat = getChat(id);
+  if (!chat) return;
+  chat.title = String(title).slice(0, 80);
+  save();
+}
+
 export function deleteChat(id) {
   chats = chats.filter((c) => c.id !== id);
   save();

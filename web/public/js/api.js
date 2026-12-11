@@ -29,6 +29,18 @@ export async function getHealth() {
   return (await check(await fetch('/api/health', opts()))).json();
 }
 
+export async function getHistory() {
+  return (await check(await fetch('/api/history', opts()))).json();
+}
+
+export async function getHistoryMessages(sessionId) {
+  return (await check(await fetch(`/api/history/${encodeURIComponent(sessionId)}`, opts()))).json();
+}
+
+export async function getToday() {
+  return (await check(await fetch('/api/today', opts()))).json();
+}
+
 export async function approve(runId, choice, requestId) {
   const res = await fetch('/api/approval', opts({
     method: 'POST',
