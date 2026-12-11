@@ -1,15 +1,15 @@
-// "Jump to chat": a full-screen dial of this profile's chats. Opens from the
-// dial button in the header or Ctrl/Cmd+K. Type to filter, drag or scroll to
-// turn, tap the centre card or press Enter to open.
+// "Jump to chat": this profile's chats on a time-rail lens (lens.js). Opens
+// from the header button or Ctrl/Cmd+K. Type to filter, drag or scroll to
+// move, tap the item in the reticle or press Enter to open.
 
 import * as store from './store.js';
-import { createDial } from './dial.js';
+import { createLens } from './lens.js';
 import { escapeHtml } from './markdown.js';
 import { currentChat } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 const SOURCE = { telegram: 'Telegram', cron: 'Scheduled', cli: 'Terminal' };
-let dial = null;
+let dial = null; // the lens
 let lastFocus = null;
 let query = '';
 
@@ -18,6 +18,18 @@ function when(ts) {
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function marker(c) {
+  if (c.isNew) return 'NOW';
+  const d = new Date(c.updatedAt);
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  const diff = Math.floor((t - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  if (diff <= 0) return 'TODAY';
+  if (diff === 1) return 'YDAY';
+  if (diff < 7) return d.toLocaleDateString([], { weekday: 'short' }).toUpperCase();
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' }).toUpperCase();
 }
 
 function itemsFor(q) {
@@ -65,7 +77,7 @@ function refresh(keep = true) {
 }
 
 export function initPicker() {
-  dial = createDial($('picker-dial'), { render: renderItem, onPick: pick, onFocus: detail, label: 'Chats' });
+  dial = createLens($('picker-dial'), { render: renderItem, marker, onPick: pick, onFocus: detail, label: 'Chats' });
   $('open-dial').addEventListener('click', open);
   $('picker-close').addEventListener('click', close);
   $('picker-open').addEventListener('click', () => pick(itemsFor(query)[dial.index()]));
