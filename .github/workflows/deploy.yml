@@ -10,7 +10,10 @@ name: Deploy host
 #   Environment secrets, one GitHub Environment per profile ("work", "personal"):
 #     PWIS_HOST (VM public IP), TELEGRAM_BOT_TOKEN; later DATABASE_URL, BACKUP_PASSPHRASE,
 #     PWIS_DOMAIN (turns on Caddy HTTPS), HERMES_API_KEY (turns on Hermes' API for the web app),
-#     CLOUDFLARE_TUNNEL_TOKEN (all optional for a first deploy)
+#     CLOUDFLARE_TUNNEL_TOKEN (all optional for a first deploy);
+#     MCP_PASSWORD_HASH, MCP_TOTP_SECRET, MCP_TOKEN_SECRET turn on the Claude connector
+#     (needs PWIS_DOMAIN; personal also needs the MCP_PERSONAL_OPT_IN variable = yes).
+#     See docs/CONNECTOR.md.
 #   An environment secret wins over a repository secret of the same name, so a
 #   profile can also get its own model key.
 on:
@@ -76,6 +79,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
           HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
+          MCP_PASSWORD_HASH: ${{ secrets.MCP_PASSWORD_HASH }}
+          MCP_TOTP_SECRET: ${{ secrets.MCP_TOTP_SECRET }}
+          MCP_TOKEN_SECRET: ${{ secrets.MCP_TOKEN_SECRET }}
+          MCP_PERSONAL_OPT_IN: ${{ vars.MCP_PERSONAL_OPT_IN }}
+          MCP_WRITES: ${{ vars.MCP_WRITES }}
         run: |
           umask 077
           # Values are single-quoted: a Neon URL holds "&", which breaks `. ./.env` unquoted.
@@ -103,8 +111,17 @@ jobs:
             kv HERMES_UID "1000"
             kv VAULT_REPO "https://github.com/DanShinde/MyVault.git"
             kv VAULT_DIR "/srv/pwis/vault"
+            kv MCP_PASSWORD_HASH "$MCP_PASSWORD_HASH"
+            kv MCP_TOTP_SECRET "$MCP_TOTP_SECRET"
+            kv MCP_TOKEN_SECRET "$MCP_TOKEN_SECRET"
+            kv MCP_PERSONAL_OPT_IN "${MCP_PERSONAL_OPT_IN:-no}"
+            kv MCP_WRITES "${MCP_WRITES:-propose}"
+            kv VAULT_CREDENTIALS_FILE "/home/ubuntu/.pwis-vault-credentials"
             profiles=""
             if [ -n "$PWIS_DOMAIN" ]; then profiles="ingress"; fi
+            if [ -n "$PWIS_DOMAIN" ] && [ -n "$MCP_TOKEN_SECRET" ]; then
+              if [ "$PROFILE" = work ] || [ "$MCP_PERSONAL_OPT_IN" = yes ]; then profiles="$profiles,mcp"; fi
+            fi
             if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then profiles="${profiles:+$profiles,}tunnel"; fi
             if [ -n "$profiles" ]; then kv COMPOSE_PROFILES "$profiles"; fi
           } > "$RUNNER_TEMP/pwis.env"
@@ -127,7 +144,7 @@ jobs:
           scp -q -i ~/.ssh/pwis -o BatchMode=yes "$RUNNER_TEMP/pwis.env" "ubuntu@$PWIS_HOST:pwis/.env"
           printf '%s' "$VAULT_TOKEN" | ssh_ 'cd ~/pwis && chmod 600 .env && VAULT_TOKEN=$(cat) ./scripts/setup-micro.sh'
           # Fresh login so a newly added docker group applies.
-          ssh_ 'cd ~/pwis && docker compose pull -q && docker compose up -d --remove-orphans && ./scripts/db-migrate.sh'
+          ssh_ 'cd ~/pwis && docker compose pull -q --ignore-buildable && docker compose up -d --build --remove-orphans && ./scripts/db-migrate.sh'
           sleep 30
           ssh_ 'cd ~/pwis && ./scripts/health.sh' | tee -a "$GITHUB_STEP_SUMMARY"
 

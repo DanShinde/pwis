@@ -1,0 +1,212 @@
+// MCP over Streamable HTTP, stateless: every POST /mcp carries one JSON-RPC
+// message and gets one JSON answer (no SSE, no session id). That is enough for
+// tools, works behind Caddy and keeps the 1 GB host's memory flat.
+
+import { ProposalError } from './proposals.js';
+import { VaultError } from './vault.js';
+import { json } from './http.js';
+
+export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+const VERSION = '0.1.0';
+
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+export function toolDefs(cfg) {
+  const side = cfg.profile === 'work' ? 'work side of MyVault (everything except Personal/)' : 'personal side of MyVault (Personal/ only)';
+  const defs = [
+    {
+      name: 'search_notes',
+      title: 'Search notes',
+      description: `Keyword search over the ${side}. Returns the best-matching notes with matching lines. Use read_note to open one. People-rating sections are never returned.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Words to look for, e.g. "A1562 FAT punch list"' },
+          folder: { type: 'string', description: 'Optional folder to search in, e.g. "02-Projects" or "03-Meetings"' },
+          limit: { type: 'integer', minimum: 1, maximum: 25, default: 8 },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      annotations: { title: 'Search notes', ...READ },
+      scope: 'vault.read',
+    },
+    {
+      name: 'read_note',
+      title: 'Read a note',
+      description: 'Returns one Markdown note by its vault path (as given by search_notes or list_notes).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Vault-relative path, e.g. "01-Daily/2026-12-10.md"' },
+          max_chars: { type: 'integer', minimum: 500, maximum: 100000, default: 20000 },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      annotations: { title: 'Read a note', ...READ },
+      scope: 'vault.read',
+    },
+    {
+      name: 'list_notes',
+      title: 'List recent notes',
+      description: 'Lists notes, most recently changed first, optionally in one folder (e.g. "01-Daily", "02-Projects", "07-Weekly").',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          folder: { type: 'string' },
+          limit: { type: 'integer', minimum: 1, maximum: 200, default: 30 },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: 'List recent notes', ...READ },
+      scope: 'vault.read',
+    },
+    {
+      name: 'list_tasks',
+      title: 'List tasks',
+      description: 'Lists Obsidian Tasks checkboxes (📅 due, ✅ done, 🔺⏫🔼 priority) across the vault, soonest due first. status: open (default), overdue, done or all. Habit checkboxes are skipped.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['open', 'overdue', 'done', 'all'], default: 'open' },
+          due_before: { type: 'string', description: 'YYYY-MM-DD, inclusive' },
+          due_after: { type: 'string', description: 'YYYY-MM-DD, inclusive' },
+          folder: { type: 'string' },
+          limit: { type: 'integer', minimum: 1, maximum: 300, default: 50 },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: 'List tasks', ...READ },
+      scope: 'vault.read',
+    },
+    {
+      name: 'list_proposals',
+      title: 'List proposed captures',
+      description: 'Shows captures proposed through this connector and whether Dan approved them.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['pending', 'applied', 'rejected', 'all'], default: 'pending' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: 'List proposed captures', ...READ },
+      scope: 'vault.read',
+    },
+  ];
+  if (cfg.writes === 'propose') {
+    defs.push({
+      name: 'propose_capture',
+      title: 'Propose a task or note',
+      description: `Proposes adding a task or a note to ${cfg.inboxPath}. Nothing is written until Dan approves it at ${cfg.base}/mcp/approvals; tell him to approve it there. Tasks always get a 📅 due date (today when none is given; say so). Use request_id to make retries safe.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['task', 'note'] },
+          text: { type: 'string', description: 'Task text (one line) or note body (Markdown)' },
+          title: { type: 'string', description: 'Note title (notes only)' },
+          due: { type: 'string', description: 'YYYY-MM-DD (tasks only; default today)' },
+          priority: { type: 'string', enum: ['highest', 'high', 'medium'] },
+          request_id: { type: 'string', description: 'Any unique id; a retry with the same id returns the first proposal' },
+        },
+        required: ['kind', 'text'],
+        additionalProperties: false,
+      },
+      annotations: { title: 'Propose a task or note', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      scope: 'vault.propose',
+    });
+  }
+  return defs;
+}
+
+function rpcResult(id, result) { return json({ jsonrpc: '2.0', id, result }); }
+function rpcError(id, code, message, status = 200) { return json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status); }
+
+export function createMcp(cfg, { vault, proposals, audit }) {
+  const defs = toolDefs(cfg);
+  const byName = new Map(defs.map((d) => [d.name, d]));
+
+  const handlers = {
+    search_notes: async (a) => ({ results: await vault.search(a.query, { limit: a.limit, folder: a.folder }) }),
+    read_note: (a) => vault.readNote(a.path, a.max_chars),
+    list_notes: (a) => vault.listNotes({ folder: a.folder, limit: a.limit }),
+    list_tasks: (a) => vault.listTasks({ status: a.status || 'open', dueBefore: a.due_before || '', dueAfter: a.due_after || '', folder: a.folder, limit: a.limit }),
+    list_proposals: (a) => ({ proposals: proposals.list(a.status || 'pending', a.limit) }),
+    propose_capture: async (a, auth) => {
+      const p = await proposals.propose(a, auth.cid);
+      return { ...p, approve_at: `${cfg.base}/mcp/approvals`, message: 'Proposed. Nothing is written until Dan approves it.' };
+    },
+  };
+
+  async function callTool(params, auth) {
+    const def = byName.get(params?.name);
+    if (!def) return { error: [-32602, `Unknown tool: ${params?.name}`] };
+    if (!auth.scopes.includes(def.scope)) {
+      return { result: { content: [{ type: 'text', text: `This connection was not granted ${def.scope}. Reconnect and allow it.` }], isError: true } };
+    }
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    const t0 = Date.now();
+    try {
+      const data = await handlers[def.name](args, auth);
+      // structuredContent must be a JSON object (MCP spec); every handler returns one.
+      await audit('tool', auth.cid, { tool: def.name, ok: true, ms: Date.now() - t0 });
+      return { result: { content: [{ type: 'text', text: JSON.stringify(data, null, 1) }], structuredContent: data, isError: false } };
+    } catch (e) {
+      const known = e instanceof VaultError || e instanceof ProposalError;
+      await audit('tool', auth.cid, { tool: def.name, ok: false, ms: Date.now() - t0 });
+      if (!known) console.error(`[mcp] ${def.name} failed:`, e);
+      return { result: { content: [{ type: 'text', text: known ? e.message : 'Internal error; see the server log.' }], isError: true } };
+    }
+  }
+
+  /** POST /mcp body (already authenticated). */
+  async function handle(request, auth) {
+    const pv = request.headers.get('mcp-protocol-version');
+    if (pv && !PROTOCOL_VERSIONS.includes(pv)) return rpcError(null, -32600, `Unsupported MCP-Protocol-Version ${pv}`, 400);
+    let msg;
+    try { msg = await request.json(); } catch { return rpcError(null, -32700, 'Parse error', 400); }
+    if (Array.isArray(msg)) return rpcError(null, -32600, 'Batches are not supported', 400);
+    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+      // A response or junk; responses from the client need no answer.
+      if (msg && msg.jsonrpc === '2.0' && ('result' in msg || 'error' in msg)) return new Response(null, { status: 202 });
+      return rpcError(msg?.id, -32600, 'Invalid request', 400);
+    }
+    const isNotification = !('id' in msg);
+    if (isNotification) return new Response(null, { status: 202 });
+
+    switch (msg.method) {
+      case 'initialize': {
+        const asked = msg.params?.protocolVersion;
+        return rpcResult(msg.id, {
+          protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: `pwis-${cfg.profile}`, title: cfg.title, version: VERSION },
+          instructions: [
+            `${cfg.title}: Dan's ${cfg.profile} notes from MyVault (Obsidian, Git).`,
+            'Folders: 01-Daily (YYYY-MM-DD.md), 02-Projects, 03-Meetings, 04-People, 05-Ideas, 07-Weekly, 08-AI.',
+            'Read freely. Writes are proposals only: Dan approves them on the approvals page. Never ask for or repeat people ratings.',
+            'Dates are Asia/Kolkata.',
+          ].join(' '),
+        });
+      }
+      case 'ping':
+        return rpcResult(msg.id, {});
+      case 'tools/list':
+        return rpcResult(msg.id, { tools: defs.map(({ scope, ...d }) => d) });
+      case 'tools/call': {
+        const r = await callTool(msg.params, auth);
+        return r.error ? rpcError(msg.id, r.error[0], r.error[1]) : rpcResult(msg.id, r.result);
+      }
+      case 'resources/list':
+        return rpcResult(msg.id, { resources: [] });
+      case 'prompts/list':
+        return rpcResult(msg.id, { prompts: [] });
+      default:
+        return rpcError(msg.id, -32601, `Method not found: ${msg.method}`);
+    }
+  }
+
+  return { handle, defs };
+}

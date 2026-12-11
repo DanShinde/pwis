@@ -15,6 +15,7 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 | hermes | Oracle E2.1.Micro VM, Mumbai, 1 GB RAM + 2 GB swap | `pwis-work` / `pwis-personal` VM |
 | caddy (optional) | same VM; HTTPS for the web app via Let's Encrypt on 443 | one hostname each |
 | web app (PWA) | Cloudflare Pages; own sign-in (password + authenticator code); calls Hermes' API through Caddy | `pwis-work` / `pwis-personal` project |
+| mcp (Claude connector) | same VM, behind Caddy at `/mcp`; OAuth sign-in (password + authenticator code); read tools + approval-gated captures | one each; personal off by default |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
 | Embeddings | Cloudflare Workers AI, bge-base (768 dims) | shared account |
@@ -22,7 +23,7 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
-Clients: one Telegram bot per profile, and the PWA in `web/`. The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector dials out to the API over a WebSocket.
+Clients: one Telegram bot per profile, the PWA in `web/`, and Claude itself (Duet, claude.ai, Claude Code) through each host's connector in `mcp/` (see `docs/CONNECTOR.md`). The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector dials out to the API over a WebSocket.
 
 Knowledge source: **MyVault**, the Obsidian vault in Git. Work content lives at the vault root, and personal content lives in `Personal/`.
 
@@ -33,7 +34,7 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
@@ -41,6 +42,8 @@ scripts/             setup-micro, db-migrate, backup, oci-launch, health
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, web app, backup and restore
 docs/RAILWAY.md      run one bot on Railway Free while Oracle has no capacity
 web/                 PWA: static app, Pages middleware (sign-in + Hermes proxy), mock Hermes, tests
+mcp/                 Claude connector: remote MCP server + OAuth for one profile, approvals page, tests
+docs/CONNECTOR.md    turning the connector on and adding it to Claude (Duet, claude.ai, Claude Code)
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
 connector/           Windows connector (Phase 8, planned)
@@ -54,7 +57,6 @@ See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the V
 ## Rules
 
 - No secrets in Git. Real values go in `.env` on the server only.
-- Always Free resources only. The Oracle account is upgraded to Pay As You Go only for capacity priority (DECISIONS 16), with a $1 budget alert and quotas that cap compute at the Always Free shapes.
-- Never expose Postgres, Redis, Docker or Hermes ports publicly. Only Caddy listens publicly (443), and Hermes enforces its own API key behind it.
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector)
 - A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.

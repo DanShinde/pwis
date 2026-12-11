@@ -2,6 +2,26 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Claude connector (remote MCP) for Duet and other Claude apps
+
+PHASE: Clients (Claude)
+STATUS: In Progress (built and tested locally and through Caddy; waits on a host with PWIS_DOMAIN and the three MCP_* secrets)
+
+ACTIONS PERFORMED
+- Dan asked to keep development going with future Claude Duet access in mind. Duet uses the connectors of the Claude account, so PWIS gets a remote MCP server per host instead of exposing the database or Hermes' key (DECISIONS 18).
+- `mcp/`: dependency-free Node 22 server. Streamable HTTP MCP (stateless JSON, protocol 2025-11-25/06-18/03-26). OAuth 2.1 with RFC 9728 + 8414 metadata, CIMD (claude.ai only) and DCR, PKCE S256, redirect allowlist (claude.ai callback + loopback), 1 h access tokens bound to profile and URL, rotating 30-day refresh tokens with replay detection. Sign-in reuses the web app's password + TOTP code (`web/lib/auth.js`), with lockout and one-use codes.
+- Tools: `search_notes`, `read_note`, `list_notes`, `list_tasks` (Tasks-plugin emoji), `list_proposals`, `propose_capture`. Reads follow MyVault's layout (01-Daily … 08-AI) and cut Team Ratings and rating/feedback sections. Captures go to `08-AI/PWIS Inbox.md` only after approval on `/mcp/approvals` (separate sign-in), then are committed and pushed. The checkout is fast-forwarded every 10 min.
+- Compose `mcp` service (profile `mcp`, non-root, read-only, no caps, 128 MB), Caddy routes `/mcp`, `/oauth/*`, `/.well-known/oauth-*`. Deploy host writes the MCP_* settings and turns the profile on when `MCP_TOKEN_SECRET` + `PWIS_DOMAIN` are set (personal also needs `MCP_PERSONAL_OPT_IN=yes`); it now builds local images (`pull --ignore-buildable`, `up --build`). New workflow `mcp.yml` runs the tests and builds the image.
+- `docs/CONNECTOR.md`: turning it on and adding it to Claude (custom connector, Claude Code).
+
+VALIDATION (cloud dev container, Node 22, Docker 29.9.3)
+- `npm test` in `mcp/`: 22 passing (config fail-closed, redirect allowlist, discovery 401, DCR refusals, full OAuth flow, code reuse, PKCE, refresh rotation + replay, forged/cross-profile/disconnected tokens, lockout, CIMD, path traversal/symlink/side/rating guards, personal isolation, tasks, scopes, propose → approve → commit + push to a bare remote, idempotency, cross-site approve refused, pull).
+- Official MCP TypeScript SDK 1.32.2 client did discovery, DCR, PKCE sign-in, initialize, tools/list and tool calls, directly and through Caddy over HTTPS (`docker compose up mcp caddy`). Approvals page used in Chromium: sign-in, approve, file written. The real claude.ai Claude Code CIMD document was fetched and accepted. Idle container: 18 MB.
+- The image's `apk add git` couldn't run in the sandbox (no DNS for the Alpine CDN); the rest of the image was built and run without it. CI builds the full image.
+- Not yet tested: a real claude.ai / Duet connection (needs a public HTTPS host), git push with the real vault token.
+
+COST: none.
+
 ## 2026-12-11 — Work bot live on Azure
 
 PHASE: Hosting

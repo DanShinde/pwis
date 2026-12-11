@@ -27,6 +27,13 @@
 		respond "ok" 200
 	}
 
+	# Claude connector (remote MCP + its OAuth sign-in and approvals page).
+	# 502 until the `mcp` Compose profile is on. See docs/CONNECTOR.md.
+	@connector path /mcp /mcp/* /oauth/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+	handle @connector {
+		reverse_proxy mcp:8650
+	}
+
 	# Everything else goes to this profile's Hermes API server, which enforces its
 	# own bearer key (API_SERVER_KEY). 502 until the Hermes API is turned on.
 	handle {
