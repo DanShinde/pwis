@@ -119,7 +119,8 @@ jobs:
             kv VAULT_CREDENTIALS_FILE "/home/ubuntu/.pwis-vault-credentials"
             profiles=""
             if [ -n "$PWIS_DOMAIN" ]; then profiles="ingress"; fi
-            if [ -n "$PWIS_DOMAIN" ] && [ -n "$MCP_TOKEN_SECRET" ]; then
+            # The connector needs the sign-in pair; MCP_TOKEN_SECRET is made on the host when unset.
+            if [ -n "$PWIS_DOMAIN" ] && [ -n "$MCP_PASSWORD_HASH" ] && [ -n "$MCP_TOTP_SECRET" ]; then
               if [ "$PROFILE" = work ] || [ "$MCP_PERSONAL_OPT_IN" = yes ]; then profiles="$profiles,mcp"; fi
             fi
             if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then profiles="${profiles:+$profiles,}tunnel"; fi
@@ -142,6 +143,8 @@ jobs:
           ssh_() { ssh -i ~/.ssh/pwis -o BatchMode=yes "ubuntu@$PWIS_HOST" "$@"; }
           ssh_ 'test -d ~/pwis/.git || git clone -q https://github.com/DanShinde/pwis.git ~/pwis; cd ~/pwis && git fetch -q origin main && git reset -q --hard origin/main'
           scp -q -i ~/.ssh/pwis -o BatchMode=yes "$RUNNER_TEMP/pwis.env" "ubuntu@$PWIS_HOST:pwis/.env"
+          # No MCP_TOKEN_SECRET secret: keep one generated on the host (survives redeploys, never leaves it).
+          ssh_ 'cd ~/pwis && if grep -qx "MCP_TOKEN_SECRET=\x27\x27" .env; then f=~/.pwis-mcp-token-secret; [ -s "$f" ] || (umask 077; openssl rand -hex 32 > "$f"); sed -i "s/^MCP_TOKEN_SECRET=.*/MCP_TOKEN_SECRET=\x27$(cat "$f")\x27/" .env; fi'
           printf '%s' "$VAULT_TOKEN" | ssh_ 'cd ~/pwis && chmod 600 .env && VAULT_TOKEN=$(cat) ./scripts/setup-micro.sh'
           # Fresh login so a newly added docker group applies.
           ssh_ 'cd ~/pwis && docker compose pull -q --ignore-buildable && docker compose up -d --build --remove-orphans && ./scripts/db-migrate.sh'
