@@ -2,6 +2,21 @@
 
 Newest first. Each phase ends with its evidence, in the master prompt's section-21 format.
 
+## 2026-12-11 — Vault search by meaning
+
+PHASE: Knowledge (search)
+STATUS: In Progress until verified on the work host
+
+ACTIONS PERFORMED
+- Embedding provider check: Cloudflare is signed in but Workers AI needs a new API token from Dan, so the default is NVIDIA `nemotron-3.5-embed-1b` on the existing free `NVIDIA_API_KEY` (no card, no new account). `llama-nemotron-embed-1b-v2` reached end of life on 2026-08-25 (HTTP 410). `Check keys` now tests embeddings (OK, 1024 dims). Cloudflare `bge-m3` (also 1024) kept as `EMBED_PROVIDER=cloudflare` (DECISIONS 19).
+- `db/migrations/002_vault_search.sql`: `vault_chunks.embedding` to `vector(1024)` (idempotent; empties the derived table once).
+- `search/`: Node 22 service, one dependency (`postgres` 3.4.11). Indexer (heading-aware chunks with note + heading trail, incremental by provider+model+text hash, removes gone/excluded notes, `git pull --ff-only` before each pass, every 15 min). Hybrid search (pgvector cosine + the connector's keyword search, reciprocal rank fusion; keyword fallback with a note). Internal HTTP on :8660 with a bearer key: `/search` (connector), `/mcp` with tool `search_vault` (Hermes), `/healthz`, `/reindex`. Reuses the connector's vault guard, so the side split, Team Ratings and rating-section cuts apply before anything is embedded.
+- Compose `search` service (profile `search`, uid 1000, read-only, no caps, 160 MB). Hermes `mcp_servers.vault`; SOUL files say to search first. Connector `search_notes` calls the service (new `mode` arg) and falls back to keyword search. Deploy host: migrations before `up`, `SEARCH_API_KEY` made on the host, `search` profile on with `DATABASE_URL`. `health.sh` reports index state. New workflow `search.yml` (tests incl. real pgvector 0.8.7 + image build). `docs/SEARCH.md`.
+
+VALIDATION (cloud dev container, Node 22)
+- `npm test` in `search/`: 11 passing (chunking, work/personal isolation, no ratings/templates, incremental re-index, provider switch, meaning + exact-code search, bad-row defence, outage fallback, HTTP + MCP + key, config fail-closed, NVIDIA request shape + 429 retry). The pgvector test runs in CI.
+- `npm test` in `mcp/`: 23 passing (new: search service used, then keyword fallback when it is down).
+
 ## 2026-12-11 — Claude connector (remote MCP) for Duet and other Claude apps
 
 PHASE: Clients (Claude)

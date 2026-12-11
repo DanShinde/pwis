@@ -29,6 +29,21 @@ agent:
   # 1 GB host: no Chromium. Image generation is paid-only anyway.
   disabled_toolsets: [browser, image_gen]
 
+# Vault search by meaning + keyword (search/ service on this host, internal only).
+# Registers the tool mcp__vault__search_vault. Off until the deploy starts the
+# `search` service (needs DATABASE_URL); Hermes reports the server as unreachable
+# until then and carries on without it.
+mcp_servers:
+  vault:
+    url: "http://search:8660/mcp"
+    headers:
+      Authorization: "Bearer ${PWIS_SEARCH_KEY}"
+    timeout: 60
+    connect_timeout: 10
+    tools:
+      resources: false
+      prompts: false
+
 terminal:
   backend: local          # runs inside this profile's container only
   cwd: /opt/data/vault    # this profile's sparse MyVault checkout

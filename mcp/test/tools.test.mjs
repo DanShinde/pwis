@@ -178,3 +178,40 @@ test('pull fast-forwards the checkout so reads see new edits', async () => {
   const r = await call(app, t.access_token, 'search_notes', { query: 'gearbox telemetry' });
   assert.equal(r.structuredContent.results[0].path, '08-AI/New idea.md');
 });
+
+test('search_notes: uses the search service when set, falls back to keyword when it is down', async () => {
+  const http = await import('node:http');
+  let seen = null;
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      seen = { auth: req.headers.authorization, body: JSON.parse(body) };
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ mode: 'auto', results: [
+        { path: '02-Projects/A1562.md', match: 'meaning', passage: 'FAT punch list is open.' },
+        { path: 'Personal/Health.md', match: 'meaning', passage: 'leak' },
+      ] }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const key = 's'.repeat(40);
+    const { app } = await makeApp({ SEARCH_URL: `http://127.0.0.1:${srv.address().port}`, SEARCH_API_KEY: key });
+    const t = await connect(app);
+    const tools = (await rpc(app, t.access_token, 'tools/list')).body.result.tools;
+    assert.ok(tools.find((x) => x.name === 'search_notes').inputSchema.properties.mode);
+    const r = await call(app, t.access_token, 'search_notes', { query: 'late vendor' });
+    assert.equal(seen.auth, `Bearer ${key}`);
+    assert.equal(seen.body.query, 'late vendor');
+    assert.equal(r.structuredContent.mode, 'auto');
+    assert.deepEqual(r.structuredContent.results.map((x) => x.path), ['02-Projects/A1562.md']);
+
+    const { app: down } = await makeApp({ SEARCH_URL: 'http://127.0.0.1:9', SEARCH_API_KEY: key });
+    const t2 = await connect(down);
+    const r2 = await call(down, t2.access_token, 'search_notes', { query: 'conveyor' });
+    assert.equal(r2.structuredContent.mode, 'keyword');
+    assert.match(r2.structuredContent.note, /keyword results only/);
+    assert.ok(r2.structuredContent.results.some((x) => x.path === '02-Projects/A1562.md'));
+  } finally { srv.close(); }
+});

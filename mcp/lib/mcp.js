@@ -17,13 +17,16 @@ export function toolDefs(cfg) {
     {
       name: 'search_notes',
       title: 'Search notes',
-      description: `Keyword search over the ${side}. Returns the best-matching notes with matching lines. Use read_note to open one. People-rating sections are never returned.`,
+      description: cfg.searchUrl
+        ? `Searches the ${side} by meaning and by keyword together, so vague questions ("what did we decide about the conveyor delay") and exact codes ("A1562") both work. Returns the best notes with a matching passage or lines. Use read_note to open one. People-rating sections are never returned.`
+        : `Keyword search over the ${side}. Returns the best-matching notes with matching lines. Use read_note to open one. People-rating sections are never returned.`,
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Words to look for, e.g. "A1562 FAT punch list"' },
           folder: { type: 'string', description: 'Optional folder to search in, e.g. "02-Projects" or "03-Meetings"' },
           limit: { type: 'integer', minimum: 1, maximum: 25, default: 8 },
+          ...(cfg.searchUrl ? { mode: { type: 'string', enum: ['auto', 'meaning', 'keyword'], default: 'auto', description: 'auto = meaning + keyword (default)' } } : {}),
         },
         required: ['query'],
         additionalProperties: false,
@@ -124,12 +127,12 @@ export function toolDefs(cfg) {
 function rpcResult(id, result) { return json({ jsonrpc: '2.0', id, result }); }
 function rpcError(id, code, message, status = 200) { return json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status); }
 
-export function createMcp(cfg, { vault, proposals, audit }) {
+export function createMcp(cfg, { vault, proposals, audit, fetchImpl = fetch }) {
   const defs = toolDefs(cfg);
   const byName = new Map(defs.map((d) => [d.name, d]));
 
   const handlers = {
-    search_notes: async (a) => ({ results: await vault.search(a.query, { limit: a.limit, folder: a.folder }) }),
+    search_notes: (a) => searchNotes(a),
     read_note: (a) => vault.readNote(a.path, a.max_chars),
     list_notes: (a) => vault.listNotes({ folder: a.folder, limit: a.limit }),
     list_tasks: (a) => vault.listTasks({ status: a.status || 'open', dueBefore: a.due_before || '', dueAfter: a.due_after || '', folder: a.folder, limit: a.limit }),
@@ -139,6 +142,35 @@ export function createMcp(cfg, { vault, proposals, audit }) {
       return { ...p, approve_at: `${cfg.base}/mcp/approvals`, message: 'Proposed. Nothing is written until Dan approves it.' };
     },
   };
+
+  // Meaning + keyword through the search service when it is configured; its own
+  // keyword search when not, or when the service can't be reached.
+  async function searchNotes(a) {
+    if (cfg.searchUrl && a.mode !== 'keyword') {
+      try {
+        const res = await fetchImpl(`${cfg.searchUrl}/search`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${cfg.searchKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ query: a.query, limit: a.limit, folder: a.folder, mode: a.mode || 'auto' }),
+          signal: AbortSignal.timeout(25000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 400 && data.error) throw new VaultError(data.error);
+        if (res.ok && Array.isArray(data.results)) {
+          // Defence in depth: the service runs the same guard, check again here.
+          const results = data.results.filter((r) => vault.allowed(r.path));
+          return { mode: data.mode, ...(data.note ? { note: data.note } : {}), results };
+        }
+        console.error(`[mcp] search service answered HTTP ${res.status}; using keyword search`);
+      } catch (e) {
+        if (e instanceof VaultError) throw e;
+        console.error(`[mcp] search service unreachable (${e.message}); using keyword search`);
+      }
+      const results = await vault.search(a.query, { limit: a.limit, folder: a.folder });
+      return { mode: 'keyword', note: 'meaning search unavailable right now; keyword results only', results };
+    }
+    return { mode: 'keyword', results: await vault.search(a.query, { limit: a.limit, folder: a.folder }) };
+  }
 
   async function callTool(params, auth) {
     const def = byName.get(params?.name);

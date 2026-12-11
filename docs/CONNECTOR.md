@@ -11,7 +11,7 @@ Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `search_notes` | `vault.read` | Keyword search over this profile's side of the vault, with matching lines |
+| `search_notes` | `vault.read` | Search by meaning and keyword together over this profile's side of the vault (keyword only when the search service is off or down; see `docs/SEARCH.md`) |
 | `read_note` | `vault.read` | One note by path |
 | `list_notes` | `vault.read` | Notes by folder, newest first |
 | `list_tasks` | `vault.read` | Tasks-plugin checkboxes: open, overdue, done, by due date (📅), priority and folder; `#habit` skipped |
@@ -20,7 +20,7 @@ Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /
 
 Approving happens at `https://<PWIS_DOMAIN>/mcp/approvals`, behind your own password and authenticator code. An approved capture is appended to `08-AI/PWIS Inbox.md` (personal: `Personal/PWIS Inbox.md`), then committed and pushed to MyVault as `pwis-<profile>: task from connector (<id>)`. The Task Board picks the tasks up like any other task.
 
-The database is deliberately **not** exposed. Neon holds only the search index today. When semantic search lands, it becomes another read tool on this server, not a database connection Claude holds.
+The database is deliberately **not** exposed. Neon holds the search index; meaning search reaches Claude only through `search_notes`, which asks this host's internal search service, never through a database connection Claude holds.
 
 ## How it is protected
 

@@ -1,0 +1,14 @@
+{
+  "name": "pwis-search",
+  "private": true,
+  "type": "module",
+  "description": "PWIS vault search: indexes one profile's side of MyVault into Neon pgvector and answers meaning + keyword search for Hermes and the Claude connector",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "postgres": "3.4.11"
+  }
+}

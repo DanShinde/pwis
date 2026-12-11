@@ -1,0 +1,43 @@
+name: Vault search
+
+# Tests the vault search service (search/) on every push and PR that touches it,
+# the connector's vault guard it reuses, or the database migrations. Includes a
+# run against real Postgres + pgvector (same pgvector version as Neon).
+on:
+  push:
+    branches: [main]
+    paths: ['search/**', 'mcp/lib/vault.js', 'mcp/lib/http.js', 'db/migrations/**', '.github/workflows/search.yml']
+  pull_request:
+    paths: ['search/**', 'mcp/lib/vault.js', 'mcp/lib/http.js', 'db/migrations/**', '.github/workflows/search.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: search
+    env:
+      PG_TEST_URL: postgres://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Image builds
+        working-directory: .
+        run: docker build -q -f search/Dockerfile -t pwis-search:ci .

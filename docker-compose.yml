@@ -54,6 +54,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Bearer key for the vault search tool (mcp_servers.vault in hermes/config.yaml).
+      PWIS_SEARCH_KEY: ${SEARCH_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ALLOWED_USERS: ${TELEGRAM_ALLOWED_USERS:-}
       # OpenAI-compatible API for the web app (web/). On only when a key is set.
@@ -97,6 +99,9 @@ services:
       MCP_INBOX_PATH: ${MCP_INBOX_PATH:-}
       MCP_EXCLUDE: ${MCP_EXCLUDE:-}
       MCP_PULL_MINUTES: ${MCP_PULL_MINUTES:-10}
+      # Meaning search via the search service (empty = keyword search only).
+      SEARCH_URL: ${SEARCH_URL:-}
+      SEARCH_API_KEY: ${SEARCH_API_KEY:-}
       VAULT_DIR: /vault
       MCP_DATA_DIR: /data
       MCP_GIT_CREDENTIALS: /run/vault-credentials
@@ -112,6 +117,43 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
+    logging: *logging
+
+  # Vault search for THIS profile: indexes this side of MyVault into the profile's
+  # Neon database (vault_chunks, pgvector) every few minutes and answers meaning +
+  # keyword search for Hermes (as an MCP tool) and the Claude connector. Internal
+  # only: no published port, not routed by Caddy, bearer key required. Started with
+  # the `search` profile, which the deploy adds when DATABASE_URL is set.
+  search:
+    profiles: [search]
+    build:
+      context: .
+      dockerfile: search/Dockerfile
+    image: pwis-search:local
+    restart: unless-stopped
+    user: "${HERMES_UID:-1000}:${HERMES_UID:-1000}"
+    environment:
+      PWIS_PROFILE: ${PWIS_PROFILE}
+      DATABASE_URL: ${DATABASE_URL:-}
+      SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+      EMBED_PROVIDER: ${EMBED_PROVIDER:-nvidia}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      SEARCH_INDEX_MINUTES: ${SEARCH_INDEX_MINUTES:-15}
+      SEARCH_EXCLUDE: ${MCP_EXCLUDE:-}
+      VAULT_DIR: /vault
+      SEARCH_GIT_CREDENTIALS: /run/vault-credentials
+    volumes:
+      # This profile's sparse checkout; written only by `git pull --ff-only`.
+      - ${VAULT_DIR:-./.vault-placeholder}:/vault
+      - ${VAULT_CREDENTIALS_FILE:-/dev/null}:/run/vault-credentials:ro
+    networks: [edge]        # Hermes and the connector reach it on :8660; outbound for embeddings + Neon
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 160m
     logging: *logging
 
   # Only started with the `tunnel` profile (COMPOSE_PROFILES=tunnel in .env),

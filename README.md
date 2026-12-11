@@ -18,10 +18,13 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 | mcp (Claude connector) | same VM, behind Caddy at `/mcp`; OAuth sign-in (password + authenticator code); read tools + approval-gated captures | one each; personal off by default |
 | api (Phase 5) | same VM: Django REST, JWT auth, audit log, devices, files, transcripts | one each |
 | Postgres + pgvector | Neon free plan, Singapore | separate project and credentials |
-| Embeddings | Cloudflare Workers AI, bge-base (768 dims) | shared account |
+| search (vault by meaning) | same VM: indexes this side of the vault into Neon every 15 min; meaning + keyword search for Hermes and the connector | one each, own index |
+| Embeddings | NVIDIA `nemotron-3.5-embed-1b` (1024 dims) on the free build.nvidia.com key; Cloudflare Workers AI `bge-m3` as a switch | shared key |
 | Backups | OCI Object Storage (Always Free), nightly, encrypted | own prefix and passphrase |
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
+
+Hermes and the connector find notes by meaning as well as by keyword through each host's `search` service (`docs/SEARCH.md`).
 
 Clients: one Telegram bot per profile, the PWA in `web/`, and Claude itself (Duet, claude.ai, Claude Code) through each host's connector in `mcp/` (see `docs/CONNECTOR.md`). The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector dials out to the API over a WebSocket.
 
@@ -34,7 +37,7 @@ Models: Nemotron 3.5 Super VL on NVIDIA (build.nvidia.com), falling back to Open
 ```
 docker-compose.yml   per-host stack: cloudflared; `--profile local` adds Postgres + Caddy
 .env.example         host env template (one profile); real .env never committed
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector)
+.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector), search (test vault search)
 db/migrations/       SQL applied to each profile database (pgvector, vault_chunks)
 caddy/               Caddyfile (local profile)
 postgres/init/       local profile first start: pwis_work + pwis_personal, one role each
@@ -44,6 +47,8 @@ docs/RAILWAY.md      run one bot on Railway Free while Oracle has no capacity
 web/                 PWA: static app, Pages middleware (sign-in + Hermes proxy), mock Hermes, tests
 mcp/                 Claude connector: remote MCP server + OAuth for one profile, approvals page, tests
 docs/CONNECTOR.md    turning the connector on and adding it to Claude (Duet, claude.ai, Claude Code)
+search/              vault search: indexer (vault -> Neon pgvector) + meaning/keyword search, MCP tool for Hermes, tests
+docs/SEARCH.md       how vault search works, what is indexed, re-indexing and switching providers
 api/                 Django REST API (Phase 5, planned)
 hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
 connector/           Windows connector (Phase 8, planned)
@@ -57,6 +62,5 @@ See `docs/DEPLOYMENT.md`. In short: add the keys as GitHub secrets, create the V
 ## Rules
 
 - No secrets in Git. Real values go in `.env` on the server only.
-.github/workflows/   oci-launch (create VMs, retry A1), check-keys (test model keys), deploy (write .env from secrets, start stack), railway (bridge host for one bot), web (test + deploy the PWA), mcp (test the connector)
 - A host never holds the other profile's secrets or vault files.
 - Work and personal isolation is enforced in the backend, not the UI.

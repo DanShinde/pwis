@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS vault_chunks (
   sha256      text        NOT NULL,
   provider    text        NOT NULL,   -- e.g. cloudflare
   model       text        NOT NULL,   -- e.g. @cf/baai/bge-base-en-v1.5
-  embedding   vector(768) NOT NULL,
+  embedding   vector(768) NOT NULL,   -- 1024 since 002_vault_search
   updated_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (path, chunk_index)
 );
