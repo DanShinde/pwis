@@ -1,0 +1,44 @@
+name: Search check
+
+# Manual: Actions > Search check > Run workflow. Runs scripts/search-check.sh on a
+# host: index state, one sample search (note paths only, never note text) and
+# whether Hermes reaches the search tool.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Which host
+        type: choice
+        options: [work, personal]
+      query:
+        description: Sample question
+        default: what is blocking the project
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.profile }}
+    env:
+      PWIS_HOST: ${{ secrets.PWIS_HOST }}
+    steps:
+      - name: SSH setup
+        env:
+          SSH_KEY: ${{ secrets.PWIS_SSH_PRIVATE_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/pwis && chmod 600 ~/.ssh/pwis
+          ssh-keyscan -T 15 -t ed25519 "$PWIS_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          echo "::add-mask::$PWIS_HOST"
+      - name: Check
+        env:
+          QUERY: ${{ inputs.query }}
+        run: |
+          printf '%s' "$QUERY" | ssh -i ~/.ssh/pwis -o BatchMode=yes "ubuntu@$PWIS_HOST" \
+            'cd ~/pwis && q=$(cat) && ./scripts/search-check.sh "$q"' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Clean up
+        if: always()
+        run: rm -f ~/.ssh/pwis

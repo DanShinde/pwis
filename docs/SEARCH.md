@@ -51,5 +51,6 @@ Nothing to set up beyond what a host already has: the **Deploy host** workflow t
 - Re-index now: `docker compose restart search` (a pass runs at start).
 - Full rebuild: `docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 sh -c 'psql "$DATABASE_URL" -c "truncate vault_chunks"'` then restart `search`.
 - Logs: `docker compose logs -f search`.
+- From GitHub: **Search check** workflow (or `./scripts/search-check.sh "question"` on the host) prints the index state, a sample search (note paths only) and whether Hermes reaches the tool.
 
 The service runs as uid 1000, read-only root, no capabilities, 160 MB limit, and is reachable only on the host's Compose network. Its key is required even there.
