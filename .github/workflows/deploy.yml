@@ -78,30 +78,35 @@ jobs:
           HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
         run: |
           umask 077
+          # Values are single-quoted: a Neon URL holds "&", which breaks `. ./.env` unquoted.
+          kv() {
+            case "$2" in *"'"*) echo "::error::$1 contains a single quote, which .env can't hold"; exit 1 ;; esac
+            printf "%s='%s'\n" "$1" "$2"
+          }
           {
-            echo "PWIS_PROFILE=$PROFILE"
-            echo "DATABASE_URL=$DATABASE_URL"
-            echo "CLOUDFLARE_TUNNEL_TOKEN=$CLOUDFLARE_TUNNEL_TOKEN"
-            echo "BACKUP_S3_ENDPOINT=$BACKUP_S3_ENDPOINT"
-            echo "BACKUP_S3_ACCESS_KEY_ID=$BACKUP_S3_ACCESS_KEY_ID"
-            echo "BACKUP_S3_SECRET_ACCESS_KEY=$BACKUP_S3_SECRET_ACCESS_KEY"
-            echo "BACKUP_BUCKET=pwis-backups"
-            echo "PWIS_DOMAIN=$PWIS_DOMAIN"
-            echo "BACKUP_PASSPHRASE=$BACKUP_PASSPHRASE"
-            echo "NVIDIA_API_KEY=$NVIDIA_API_KEY"
-            echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
-            echo "GEMINI_API_KEY=$GEMINI_API_KEY"
-            echo "GROQ_API_KEY=$GROQ_API_KEY"
-            echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
-            echo "TELEGRAM_ALLOWED_USERS=$TELEGRAM_ALLOWED_USERS"
-            echo "HERMES_API_KEY=$HERMES_API_KEY"
-            echo "HERMES_UID=1000"
-            echo "VAULT_REPO=https://github.com/DanShinde/MyVault.git"
-            echo "VAULT_DIR=/srv/pwis/vault"
+            kv PWIS_PROFILE "$PROFILE"
+            kv DATABASE_URL "$DATABASE_URL"
+            kv CLOUDFLARE_TUNNEL_TOKEN "$CLOUDFLARE_TUNNEL_TOKEN"
+            kv BACKUP_S3_ENDPOINT "$BACKUP_S3_ENDPOINT"
+            kv BACKUP_S3_ACCESS_KEY_ID "$BACKUP_S3_ACCESS_KEY_ID"
+            kv BACKUP_S3_SECRET_ACCESS_KEY "$BACKUP_S3_SECRET_ACCESS_KEY"
+            kv BACKUP_BUCKET "pwis-backups"
+            kv PWIS_DOMAIN "$PWIS_DOMAIN"
+            kv BACKUP_PASSPHRASE "$BACKUP_PASSPHRASE"
+            kv NVIDIA_API_KEY "$NVIDIA_API_KEY"
+            kv OPENROUTER_API_KEY "$OPENROUTER_API_KEY"
+            kv GEMINI_API_KEY "$GEMINI_API_KEY"
+            kv GROQ_API_KEY "$GROQ_API_KEY"
+            kv TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"
+            kv TELEGRAM_ALLOWED_USERS "$TELEGRAM_ALLOWED_USERS"
+            kv HERMES_API_KEY "$HERMES_API_KEY"
+            kv HERMES_UID "1000"
+            kv VAULT_REPO "https://github.com/DanShinde/MyVault.git"
+            kv VAULT_DIR "/srv/pwis/vault"
             profiles=""
             if [ -n "$PWIS_DOMAIN" ]; then profiles="ingress"; fi
             if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then profiles="${profiles:+$profiles,}tunnel"; fi
-            if [ -n "$profiles" ]; then echo "COMPOSE_PROFILES=$profiles"; fi
+            if [ -n "$profiles" ]; then kv COMPOSE_PROFILES "$profiles"; fi
           } > "$RUNNER_TEMP/pwis.env"
 
       - name: SSH setup
