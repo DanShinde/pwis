@@ -35,6 +35,32 @@ services:
         install -m 600 /src/config.yaml /opt/data/config.yaml
         install -m 644 "/src/SOUL.$${PWIS_PROFILE}.md" /opt/data/SOUL.md
         chown "$${HERMES_UID}:$${HERMES_UID}" /opt/data/config.yaml /opt/data/SOUL.md
+        # Cron store for hermes-cron-init and the gateway (both run as HERMES_UID).
+        install -d -m 700 /opt/data/cron
+        chown -R "$${HERMES_UID}:$${HERMES_UID}" /opt/data/cron
+    logging: *logging
+
+  # Merges this profile's shipped cron jobs (hermes/cron/jobs.<profile>.json:
+  # morning briefing, weekly review) into Hermes' cron store with Hermes' own
+  # helpers. Keeps Dan's own jobs and a job's paused state. See docs/SCHEDULES.md.
+  hermes-cron-init:
+    image: *hermes_image
+    restart: "no"
+    network_mode: none
+    init: true
+    user: "${HERMES_UID:-1000}:${HERMES_UID:-1000}"
+    entrypoint: ["/opt/hermes/.venv/bin/python", "/src/cron/seed.py"]
+    depends_on:
+      hermes-init:
+        condition: service_completed_successfully
+    environment:
+      HERMES_HOME: /opt/data
+      HERMES_TIMEZONE: Asia/Kolkata
+      PWIS_PROFILE: ${PWIS_PROFILE}
+    volumes:
+      - hermes_data:/opt/data
+      - ./hermes:/src:ro
+    mem_limit: 256m
     logging: *logging
 
   hermes:
@@ -43,6 +69,8 @@ services:
     command: ["gateway", "run"]
     depends_on:
       hermes-init:
+        condition: service_completed_successfully
+      hermes-cron-init:
         condition: service_completed_successfully
     environment:
       # Run as the host user that owns the vault checkout (ubuntu = 1000).
@@ -58,6 +86,9 @@ services:
       PWIS_SEARCH_KEY: ${SEARCH_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ALLOWED_USERS: ${TELEGRAM_ALLOWED_USERS:-}
+      # Where scheduled jobs (deliver: telegram) send their results: Dan's chat with
+      # this bot. The deploy sets it to the first TELEGRAM_ALLOWED_USERS id.
+      TELEGRAM_HOME_CHANNEL: ${TELEGRAM_HOME_CHANNEL:-}
       # OpenAI-compatible API for the web app (web/). On only when a key is set.
       # Bound inside the container on the edge network, never published: the
       # web app reaches it through Caddy (https://$PWIS_DOMAIN -> hermes:8642).
@@ -69,6 +100,9 @@ services:
     volumes:
       - hermes_data:/opt/data
       - ${VAULT_DIR:-./.vault-placeholder}:/opt/data/vault
+      # Push credentials for the vault, at the path the checkout's credential.helper
+      # names (setup-micro.sh), so Hermes' own commits (captures, briefings) push.
+      - ${VAULT_CREDENTIALS_FILE:-/dev/null}:/home/ubuntu/.pwis-vault-credentials:ro
     networks: [edge]        # outbound only: model APIs, Groq, Telegram long-polling
     # 1 GB Micro host: cap RAM below the VM size and let swap absorb spikes.
     mem_limit: 800m

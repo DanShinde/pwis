@@ -32,6 +32,21 @@ if docker compose logs --since 10m hermes 2>/dev/null | grep -q 'No usable crede
   bad "hermes reports missing model credentials (check NVIDIA_API_KEY in .env)"
 fi
 
+echo "Schedules and vault writes"
+if [ "$hstate" = "running" ]; then
+  uid="${HERMES_UID:-1000}"
+  jobs=$(docker compose exec -T -u "$uid" hermes hermes cron list 2>/dev/null | grep -E '^  pwis-' | sed 's/^ *//' | tr '\n' ' ')
+  if [ -n "$jobs" ]; then ok "cron: $jobs"; else bad "cron: no pwis-* jobs (docker compose logs hermes-cron-init)"; fi
+  if [ -z "${TELEGRAM_HOME_CHANNEL:-}" ]; then bad "TELEGRAM_HOME_CHANNEL empty: scheduled results have nowhere to go"; fi
+  if docker compose exec -T -u "$uid" hermes git -C /opt/data/vault push --dry-run -q >/dev/null 2>&1; then
+    ok "hermes can push to the vault"
+  else
+    bad "hermes can't push to the vault (credentials or identity)"
+  fi
+else
+  echo "  skip (hermes not running)"
+fi
+
 echo "Database"
 if [ -n "${DATABASE_URL:-}" ]; then
   ext=$(docker run --rm -e DATABASE_URL postgres:18.7-alpine3.25 \

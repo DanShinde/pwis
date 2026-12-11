@@ -63,11 +63,11 @@ export async function transcribe(blob) {
  * Streams one chat turn. Calls on(event) for each delta/tool/approval event.
  * Resolves when the stream ends; rejects with ApiError or a network error.
  */
-export async function streamChat({ sessionId, message, idempotencyKey, signal }, on) {
+export async function streamChat({ sessionId, message, idempotencyKey, image, signal }, on) {
   const res = await check(await fetch('/api/chat', opts({
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ sessionId, message, idempotencyKey }),
+    body: JSON.stringify({ sessionId, message, idempotencyKey, ...(image ? { image } : {}) }),
     signal,
   })));
   let finished = false;

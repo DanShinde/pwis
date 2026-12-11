@@ -19,6 +19,9 @@ const IDEM_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const RUN_ID_RE = /^[A-Za-z0-9._:-]{4,128}$/;
 const APPROVAL_CHOICES = new Set(['once', 'session', 'deny']);
 const MAX_MESSAGE_CHARS = 16000;
+// One photo per turn, compressed in the browser (<= 1600 px JPEG); ~4 MB of base64 is plenty.
+const MAX_IMAGE_CHARS = 4_000_000;
+const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const GROQ_DEFAULT = 'https://api.groq.com/openai/v1';
 
@@ -141,6 +144,9 @@ async function chat(request, env, fetchImpl) {
   if (message.length > MAX_MESSAGE_CHARS) return json({ error: 'Message is too long' }, 413);
   if (!SESSION_ID_RE.test(sessionId)) return json({ error: 'Bad session id' }, 400);
   if (idem && !IDEM_RE.test(idem)) return json({ error: 'Bad idempotency key' }, 400);
+  const image = body.image == null || body.image === '' ? '' : String(body.image);
+  if (image.length > MAX_IMAGE_CHARS) return json({ error: 'Photo is too large' }, 413);
+  if (image && !IMAGE_RE.test(image)) return json({ error: 'Bad photo' }, 400);
 
   const headers = hermesHeaders(env, {
     'content-type': 'application/json',
@@ -158,7 +164,12 @@ async function chat(request, env, fetchImpl) {
       body: JSON.stringify({
         model: String(env.HERMES_MODEL || 'hermes-agent'),
         stream: true,
-        messages: [{ role: 'user', content: message }],
+        messages: [{
+          role: 'user',
+          // A photo goes as an OpenAI-style image part; Hermes hands the pixels to the
+          // vision model and keeps the file so a capture can copy it into the vault.
+          content: image ? [{ type: 'text', text: message }, { type: 'image_url', image_url: { url: image } }] : message,
+        }],
       }),
       signal: request.signal,
     });

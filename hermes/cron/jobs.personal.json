@@ -1,0 +1,25 @@
+{
+  "_comment": "Shipped PWIS cron jobs for this profile. Merged into Hermes' cron store on every start by seed.py; ids must start with pwis-.",
+  "jobs": [
+    {
+      "id": "pwis-personal-morning-briefing",
+      "name": "Morning briefing",
+      "schedule": "30 6 * * *",
+      "timezone": "Asia/Kolkata",
+      "deliver": "telegram",
+      "workdir": "/opt/data/vault",
+      "grace_minutes": 120,
+      "prompt": "Write Dan's morning briefing for today from his personal notes in the vault checkout at /opt/data/vault/Personal/. Gather the data yourself with the terminal (grep/find) and search_vault: (1) open tasks (`- [ ]` lines) whose 📅 date is before today (overdue) or today (due), skipping lines tagged #habit; (2) the `## 📝 Work Log` section of yesterday's daily note (Personal/01-Daily/YYYY-MM-DD.md) if it exists; (3) projects in 02-Projects mentioned in daily notes 8 to 21 days ago but not in the last 7 days (gone quiet); (4) open action items in 03-Meetings notes from the last 14 days. Then write the briefing in markdown, at most ~140 words, no heading of your own: a one-line greeting that refers to something real from the data; '**Focus today:**' and a numbered top 3 picked from the tasks (overdue first; if there are no tasks, 3 sensible priorities from yesterday's log); if anything is overdue, one dry nudge line with the count; if there are quiet projects or meeting actions, one '**Watch:**' line naming up to 3. Sign off with one short line. Rules: dates and times are Asia/Kolkata. Never copy people-rating sections (performance ratings, appraisal scores, '⭐ Monthly feedback / rating', 00-Dashboard/Team Ratings.md) into anything. Keep [[wikilinks]] exactly as written in the notes. Don't invent weather or news. Saving: write the result to Personal/AI/Briefings/<today YYYY-MM-DD>.md (create folders as needed; if the file exists, replace it), then in /opt/data/vault run `git pull --rebase -q`, `git add -- 'Personal/AI/Briefings/<today YYYY-MM-DD>.md'`, `git commit -q -m 'pwis-personal: briefing'` and `git push -q`. If any git step fails, still send the briefing and add one last line saying it wasn't saved and why. Your final reply is sent to Dan on Telegram as is, so it must be the briefing itself and nothing else. If there are no notes, tasks or logs at all to brief on, reply with exactly [SILENT] and save nothing."
+    },
+    {
+      "id": "pwis-personal-weekly-review",
+      "name": "Weekly review",
+      "schedule": "0 18 * * 0",
+      "timezone": "Asia/Kolkata",
+      "deliver": "telegram",
+      "workdir": "/opt/data/vault",
+      "grace_minutes": 360,
+      "prompt": "Draft Dan's weekly review for the ISO week that ends today (Monday to today, Sunday) from his personal notes in /opt/data/vault/Personal/. Gather with the terminal: tasks completed this week (lines with ✅ and a date in this week), each daily note's `## 📝 Work Log` and `## ✅ Tasks` sections for the 7 days, #habit checkboxes, and which projects in 02-Projects were mentioned in the logs. Write markdown with exactly these ### sections, no preamble or title of your own: ### Week in one line; ### Done (grouped by project or theme, citing [[wikilinks]] as written); ### Habits & rhythm (what the #habit checkboxes and daily cadence show, honest about gaps); ### Project movement (which advanced, which stalled); ### Suggested focus for next week (3 bullets max, from unfinished threads). About 250 words. Concise, factual, lightly dry. It's a draft for Dan to edit, so don't pad. Rules: dates and times are Asia/Kolkata. Never copy people-rating sections (performance ratings, appraisal scores, '⭐ Monthly feedback / rating', 00-Dashboard/Team Ratings.md) into anything. Keep [[wikilinks]] exactly as written in the notes. Don't invent weather or news. Saving: write the result to Personal/AI/Weekly/<ISO week, e.g. 2026-W50>.md (create folders as needed; if the file exists, replace it), then in /opt/data/vault run `git pull --rebase -q`, `git add -- 'Personal/AI/Weekly/<ISO week, e.g. 2026-W50>.md'`, `git commit -q -m 'pwis-personal: weekly review'` and `git push -q`. If any git step fails, still send the weekly review and add one last line saying it wasn't saved and why. Your final reply is sent to Dan on Telegram as is, so it must be the review itself and nothing else. If there is nothing at all from this week, reply with exactly [SILENT] and save nothing."
+    }
+  ]
+}

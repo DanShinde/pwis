@@ -61,6 +61,10 @@ if [ ! -d "$VAULT_DIR/.git" ]; then
   branch=$(git -C "$VAULT_DIR" remote show origin | sed -n 's/.*HEAD branch: //p')
   git -C "$VAULT_DIR" checkout -q -b "$branch" "origin/$branch"
 fi
+# Commit identity for Hermes' own vault writes (captures, briefings). The connector
+# and the search service pass their own with -c.
+git -C "$VAULT_DIR" config user.name >/dev/null || git -C "$VAULT_DIR" config user.name "PWIS Hermes ($PWIS_PROFILE)"
+git -C "$VAULT_DIR" config user.email >/dev/null || git -C "$VAULT_DIR" config user.email "pwis-$PWIS_PROFILE@users.noreply.github.com"
 if [ "$PWIS_PROFILE" = work ] && [ -e "$VAULT_DIR/Personal" ]; then
   echo "ERROR: Personal/ is present in the work checkout"; exit 1
 fi

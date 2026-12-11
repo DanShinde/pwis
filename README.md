@@ -24,6 +24,8 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
+Each bot sends a morning briefing (06:30) and a Sunday weekly review to Dan on Telegram, captures text, tasks and photos (with the text in them read out) straight into the vault, and the web app can attach photos too (`docs/SCHEDULES.md`).
+
 Hermes and the connector find notes by meaning as well as by keyword through each host's `search` service (`docs/SEARCH.md`).
 
 Clients: one Telegram bot per profile, the PWA in `web/`, and Claude itself (Duet, claude.ai, Claude Code) through each host's connector in `mcp/` (see `docs/CONNECTOR.md`). The PWA is one build deployed twice on Cloudflare Pages (`pwis-work`, `pwis-personal`), each with its own sign-in (password + authenticator code) and reaching only its own Hermes through that host's Caddy HTTPS address. A Windows connector dials out to the API over a WebSocket.
@@ -49,8 +51,9 @@ mcp/                 Claude connector: remote MCP server + OAuth for one profile
 docs/CONNECTOR.md    turning the connector on and adding it to Claude (Duet, claude.ai, Claude Code)
 search/              vault search: indexer (vault -> Neon pgvector) + meaning/keyword search, MCP tool for Hermes, tests
 docs/SEARCH.md       how vault search works, what is indexed, re-indexing and switching providers
+docs/SCHEDULES.md    morning briefing, weekly review, Telegram push, capture and photo capture
 api/                 Django REST API (Phase 5, planned)
-hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md; no secrets
+hermes/              config.yaml (shared) + SOUL.work.md / SOUL.personal.md + cron/ (shipped scheduled jobs per profile); no secrets
 connector/           Windows connector (Phase 8, planned)
 deploy/railway/      single-container image for the Railway bridge host
 ```

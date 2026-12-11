@@ -24,7 +24,7 @@ const CHOICE_LABEL = { once: 'Allow once', session: 'Allow for this chat', deny:
 
 export function initChat(profileInfo) {
   me = profileInfo;
-  for (const id of ['messages', 'composer', 'composer-input', 'send', 'chat-list', 'new-chat', 'offline', 'i-latency', 'chat-search', 'sync', 'readonly', 'sync-state']) els[id] = $(id);
+  for (const id of ['messages', 'composer', 'composer-input', 'send', 'chat-list', 'new-chat', 'offline', 'i-latency', 'chat-search', 'sync', 'readonly', 'sync-state', 'photo-btn', 'photo-input', 'photo-chip']) els[id] = $(id);
   els.input = els['composer-input'];
   els.input.placeholder = `Message ${me.name.replace('PWIS ', '')} Hermes…`;
 
@@ -40,6 +40,23 @@ export function initChat(profileInfo) {
     }
   });
   els.input.addEventListener('input', autosize);
+  els['photo-btn'].addEventListener('click', () => els['photo-input'].click());
+  els['photo-input'].addEventListener('change', async () => {
+    const file = els['photo-input'].files && els['photo-input'].files[0];
+    els['photo-input'].value = '';
+    if (!file) return;
+    try {
+      pendingPhoto = await shrinkPhoto(file);
+      els['photo-chip'].querySelector('img').src = pendingPhoto.thumb;
+      els['photo-chip'].hidden = false;
+      els.input.focus();
+    } catch {
+      pendingPhoto = null;
+      els['photo-chip'].hidden = true;
+      flash('That file could not be read as a photo');
+    }
+  });
+  els['photo-chip'].querySelector('.photo-x').addEventListener('click', clearPhoto);
   els['new-chat'].addEventListener('click', () => { location.hash = '#/chat/new'; });
   els['chat-search'].addEventListener('input', () => { filter = els['chat-search'].value.trim().toLowerCase(); renderList(); });
   els.sync.addEventListener('click', () => syncHistory());
@@ -277,7 +294,14 @@ function renderMessage(chatId, m) {
     const b = document.createElement('div');
     b.className = 'bubble';
     b.style.maxWidth = '100%';
-    b.textContent = m.content;
+    if (m.thumb) {
+      const img = document.createElement('img');
+      img.className = 'shot';
+      img.alt = 'Photo';
+      img.src = m.thumb;
+      b.append(img);
+    }
+    b.append(document.createTextNode(m.content));
     col.append(b);
     if (m.status === 'queued' || m.status === 'error') {
       const st = document.createElement('div');
@@ -394,9 +418,51 @@ function stop() {
   if (active) active.controller.abort();
 }
 
+// A photo picked for the next message: full image (<= 1600 px JPEG) kept in memory
+// only, plus a small thumbnail that is saved with the chat.
+let pendingPhoto = null;
+const photoData = new Map(); // message id -> full data URL, until the turn has been sent
+
+function clearPhoto() {
+  pendingPhoto = null;
+  els['photo-chip'].hidden = true;
+}
+
+function flash(text) {
+  const el = els.offline;
+  const span = el && el.querySelector('span');
+  if (!span) return;
+  const was = span.textContent;
+  span.textContent = text;
+  el.hidden = false;
+  setTimeout(() => { span.textContent = was; el.hidden = navigator.onLine; }, 3500);
+}
+
+async function shrinkPhoto(file) {
+  if (!/^image\//.test(file.type || '')) throw new Error('not an image');
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const draw = (max, quality) => {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
+  };
+  const out = { full: draw(1600, 0.85), thumb: draw(240, 0.7) };
+  if (bmp.close) bmp.close();
+  return out;
+}
+
 function send(text) {
-  const message = String(text || '').trim();
-  if (!message) return;
+  let message = String(text || '').trim();
+  const photo = pendingPhoto;
+  if (!message && !photo) return;
+  if (photo && !navigator.onLine) {
+    flash('Photos need a connection; it stays attached until you are back online');
+    return;
+  }
+  if (!message && photo) message = 'Log this photo.';
   let chat = current && store.getChat(current);
   if (chat && !store.isOwnSession(chat.sessionId)) chat = null;
   if (!chat) {
@@ -410,8 +476,13 @@ function send(text) {
   const busy = Boolean(active) || flushing || store.allChats().some((c) => c.messages.some((m) => m.status === 'queued'));
   const userMsg = store.addMessage(chat.id, {
     role: 'user', content: message, idem: store.uid('idem'), ...(pendingLive ? { live: true } : {}),
+    ...(photo ? { thumb: photo.thumb } : {}),
     status: navigator.onLine && !busy ? 'sending' : 'queued',
   });
+  if (photo) {
+    photoData.set(userMsg.id, photo.full);
+    clearPhoto();
+  }
   rerender(chat.id, userMsg);
   if (userMsg.status === 'sending') runTurn(chat.id, userMsg.id);
   return chat.id;
@@ -464,7 +535,9 @@ async function runTurn(chatId, userMsgId) {
   try {
     const listen = user.live ? liveListener : null;
     if (listen) listen({ type: 'start', chatId, stop: () => controller.abort() });
-    await streamChat({ sessionId: chat.sessionId, message: user.content, idempotencyKey: user.idem, signal: controller.signal }, (ev) => {
+    const image = photoData.get(user.id);
+    if (user.thumb && !image) throw new ApiError(400, 'The photo was not kept after a reload; attach it again');
+    await streamChat({ sessionId: chat.sessionId, message: user.content, idempotencyKey: user.idem, image, signal: controller.signal }, (ev) => {
       if (listen) listen(ev);
       if (ev.type === 'delta') {
         bot.content += ev.text;
@@ -488,6 +561,7 @@ async function runTurn(chatId, userMsgId) {
     for (const t of bot.tools) t.done = true;
     store.updateMessage(chatId, bot.id, { status: 'done', tools: bot.tools });
     store.updateMessage(chatId, userMsgId, { status: 'sent' });
+    photoData.delete(userMsgId);
     els['i-latency'].textContent = `${((performance.now() - t0) / 1000).toFixed(1)} s`;
   } catch (err) {
     if (controller.signal.aborted) {

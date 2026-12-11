@@ -148,7 +148,11 @@ async function chatCompletions(req, res) {
   if (!sessionId) return send(res, 400, { error: { message: 'mock expects X-Hermes-Session-Id' } });
   const body = JSON.parse((await readBody(req)).toString() || '{}');
   const msgs = Array.isArray(body.messages) ? body.messages : [];
-  const user = String((msgs.filter((m) => m.role === 'user').pop() || {}).content || '');
+  const raw = (msgs.filter((m) => m.role === 'user').pop() || {}).content || '';
+  // A photo turn arrives as parts: text + image_url (data URL).
+  const user = Array.isArray(raw)
+    ? raw.map((p) => (p.type === 'text' ? p.text : p.type === 'image_url' ? '[photo]' : '')).filter(Boolean).join(' ')
+    : String(raw);
   const key = req.headers['idempotency-key'];
 
   const n = (sessions.get(sessionId) || 0) + 1;
