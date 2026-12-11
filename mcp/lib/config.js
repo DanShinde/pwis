@@ -26,9 +26,12 @@ export function loadConfig(env) {
   if (tokenSecret.length < 32) throw new ConfigError('MCP_TOKEN_SECRET must be 32+ random characters (openssl rand -hex 32)');
 
   const writes = env.MCP_WRITES === 'off' ? 'off' : 'propose';
-  const defaultInbox = profile === 'work' ? '08-AI/PWIS Inbox.md' : 'Personal/PWIS Inbox.md';
+  // Work: captures go to that day's daily note Work Log (MyVault rule; 08-AI is the
+  // machine side, for AI research and generated content only). Personal: its inbox note.
+  const defaultInbox = profile === 'work' ? 'daily' : 'Personal/PWIS Inbox.md';
   const inboxPath = String(env.MCP_INBOX_PATH || defaultInbox).replace(/^\/+/, '');
-  if (!inboxPath.endsWith('.md') || inboxPath.includes('..')) throw new ConfigError('MCP_INBOX_PATH must be a vault-relative .md path');
+  if (inboxPath === 'daily' && profile !== 'work') throw new ConfigError('MCP_INBOX_PATH=daily is for the work profile');
+  if (inboxPath !== 'daily' && (!inboxPath.endsWith('.md') || inboxPath.includes('..'))) throw new ConfigError('MCP_INBOX_PATH must be "daily" or a vault-relative .md path');
 
   return {
     profile,

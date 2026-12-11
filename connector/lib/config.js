@@ -7,7 +7,7 @@ import path from 'node:path';
 export class ConfigError extends Error {}
 
 const DEFAULTS = {
-  work: { read: ['*'], write: ['08-AI'] },
+  work: { read: ['*'], write: ['*'] },
   personal: { read: ['Personal'], write: ['Personal'] },
 };
 

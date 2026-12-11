@@ -17,6 +17,11 @@ VALIDATION (cloud dev container)
 - `npm test` in `mcp/`: 36 passing (8 new for the web API, incl. git commit + push, 409 on a stale line, refused side/ratings, recurring, month-folder dailies). `npm test` in `web/`: 38 passing (vault proxy allowlist, error mapping, share target).
 - `seed.py` in the Hermes image: three work jobs, OKF job next run 2026-12-11 21:30 +05:30, weather text substituted.
 - Browser check against the mock (phone + desktop): tick, snooze menu, toast, insights charts, mood, recap slides, + link; no console errors.
+## 2026-12-11 — Captures follow the vault's rules; PC writes across the work side
+
+- Dan: `08-AI` is for AI ideas and information; PWIS needs to read everything (DECISIONS 22). Connector captures and PC voice notes now go to the Work Log of that day's daily note (`mcp/lib/daily.js`: template rendering for Periodic Notes/Templater date tokens, month-subfolder lookup, Work Log insert that keeps line endings), or to an existing note given as `target`. Personal keeps `Personal/PWIS Inbox.md`; `MCP_INBOX_PATH` still overrides.
+- PC agent default work write allowlist: whole work side (`*`); reads were already the whole work side. Guards unchanged (approval for every write, ratings, templates, dot folders, `Personal/`).
+- Tests: `mcp` 29 passing (daily note insert/template/ISO week, target append and refusals, inbox override), `connector` 8 passing.
 
 ## 2026-12-11 — Obsitant parity: briefing, weekly review, Telegram push, photo capture
 

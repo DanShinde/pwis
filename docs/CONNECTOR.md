@@ -20,9 +20,9 @@ Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /
 | `list_proposals` | `vault.read` | Captures proposed through the connector and their state |
 | `pc_status`, `pc_list_files`, `pc_read_file` | `vault.read` | Dan's PC through the Windows connector: online state, and files as they are on the PC now (see `docs/WINDOWS-CONNECTOR.md`) |
 | `propose_pc_file_change` | `vault.propose` | Create, append, replace or move a file in the PC's vault after approval, inside the PC's write allowlist |
-| `propose_capture` | `vault.propose` | Proposes a task (always with a 📅 date, today by default) or a note. **Nothing is written** until you approve it |
+| `propose_capture` | `vault.propose` | Proposes a task (always with a 📅 date, today by default) or a note, for today's daily note or a given existing note. **Nothing is written** until you approve it |
 
-Approving happens at `https://<PWIS_DOMAIN>/mcp/approvals`, behind your own password and authenticator code. An approved capture is appended to `08-AI/PWIS Inbox.md` (personal: `Personal/PWIS Inbox.md`), then committed and pushed to MyVault as `pwis-<profile>: task from connector (<id>)`. The Task Board picks the tasks up like any other task.
+Approving happens at `https://<PWIS_DOMAIN>/mcp/approvals`, behind your own password and authenticator code. An approved capture follows the vault's own rules (MyVault `CLAUDE.md`): on the work side it is added to the **Work Log of that day's daily note** `01-Daily/YYYY-MM-DD.md` (created from `90-Templates/Daily.md` when missing), Dan's words kept near-verbatim; with `target` it is appended to an existing note instead, such as a project-scoped task in its `02-Projects` note. `08-AI/` is only for AI research and generated content. The personal side uses `Personal/PWIS Inbox.md`. `MCP_INBOX_PATH` overrides the default. It is then committed and pushed to MyVault as `pwis-<profile>: task from connector (<id>)`. The Task Board picks the tasks up like any other task.
 
 The database is deliberately **not** exposed. Neon holds the search index; meaning search reaches Claude only through `search_notes`, which asks this host's internal search service, never through a database connection Claude holds.
 
