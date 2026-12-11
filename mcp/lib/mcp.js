@@ -104,7 +104,7 @@ export function toolDefs(cfg) {
     defs.push({
       name: 'propose_capture',
       title: 'Propose a task or note',
-      description: `Proposes adding a task or a note to ${cfg.inboxPath}. Nothing is written until Dan approves it at ${cfg.base}/mcp/approvals; tell him to approve it there. Tasks always get a 📅 due date (today when none is given; say so). Use request_id to make retries safe.`,
+      description: `Proposes adding a task or a note. ${cfg.inboxPath === 'daily' ? "By default it goes to the Work Log of today's daily note (01-Daily/YYYY-MM-DD.md, created from the template if missing), kept near-verbatim; with target it is appended to an existing note instead, e.g. a project-scoped task to its 02-Projects note or a meeting action to its 03-Meetings note. Don't put Dan's captures in 08-AI (that folder is for AI research and generated content)." : `It goes to ${cfg.inboxPath}, or with target to an existing note.`} Nothing is written until Dan approves it at ${cfg.base}/mcp/approvals; tell him to approve it there. Tasks always get a 📅 due date (today when none is given; say so). Use request_id to make retries safe.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -113,6 +113,7 @@ export function toolDefs(cfg) {
           title: { type: 'string', description: 'Note title (notes only)' },
           due: { type: 'string', description: 'YYYY-MM-DD (tasks only; default today)' },
           priority: { type: 'string', enum: ['highest', 'high', 'medium'] },
+          target: { type: 'string', description: "Optional existing note to append to, e.g. \"02-Projects/A1562.md\". Empty = today's daily note" },
           request_id: { type: 'string', description: 'Any unique id; a retry with the same id returns the first proposal' },
         },
         required: ['kind', 'text'],
@@ -154,7 +155,7 @@ export function toolDefs(cfg) {
       defs.push({
         name: 'propose_pc_file_change',
         title: "Propose a file change on Dan's PC",
-        description: `Proposes a change to a .md/.txt file in Dan's PC vault: create (new file), append, replace (whole file; the PC keeps a backup) or move. Nothing changes until Dan approves it at ${cfg.base}/mcp/approvals; the PC then applies it, only inside its allowed write folders. Prefer propose_capture for simple tasks and notes. Use request_id to make retries safe.`,
+        description: `Proposes a change to a .md/.txt file in Dan's PC vault: create (new file), append, replace (whole file; the PC keeps a backup) or move. Follow the vault's CLAUDE.md: Dan's own words go near-verbatim into 01-Daily/02-Projects/03-Meetings/04-People/05-Ideas/07-Weekly; 08-AI is only for AI research, SOPs and generated content; never 06-Tasks. Nothing changes until Dan approves it at ${cfg.base}/mcp/approvals; the PC then applies it, only inside its allowed write folders. Prefer propose_capture for simple tasks and notes. Use request_id to make retries safe.`,
         inputSchema: {
           type: 'object',
           properties: {

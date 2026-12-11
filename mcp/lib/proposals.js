@@ -1,12 +1,16 @@
 // Write path: a connector can only PROPOSE a capture. Nothing touches the vault
 // until Dan approves it on the approvals page (/mcp/approvals, his own sign-in).
-// An approved capture is appended to this profile's inbox note and committed to
-// MyVault through Git, like Hermes' own writes.
+// Where it goes follows the vault's own rules (MyVault CLAUDE.md): on the work
+// side, by default the Work Log of that day's daily note (created from the
+// template when missing); with `target`, appended to an existing note such as a
+// project or meeting note. The personal side keeps its inbox note. Then it is
+// committed to MyVault through Git, like Hermes' own writes.
 
 import { execFile } from 'node:child_process';
-import { access, appendFile, mkdir, stat } from 'node:fs/promises';
+import { access, appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { insertWorkLog, minimalDaily, renderTemplate, timeIST } from './daily.js';
 import { todayIST } from './vault.js';
 
 const run = promisify(execFile);
@@ -36,7 +40,7 @@ export function buildCapture(input, today = todayIST()) {
     if (!DATE_RE.test(due)) throw new ProposalError('due must be YYYY-MM-DD');
     const prio = PRIORITY[input.priority] ? ` ${PRIORITY[input.priority]}` : '';
     const line = `- [ ] ${one}${prio} 📅 ${due}`;
-    return { kind, block: `${line}\n`, preview: line, defaultedDue: !input.due };
+    return { kind, block: `${line}\n`, lines: [line], preview: line, defaultedDue: !input.due };
   }
 
   if (text.length > MAX_NOTE) throw new ProposalError(`note text is over ${MAX_NOTE} characters`);
@@ -45,21 +49,41 @@ export function buildCapture(input, today = todayIST()) {
   // Headings inside captured text are pushed down a level so they stay under this entry.
   const body = text.replace(/^(#{1,5})\s/gm, '#$1 ');
   const block = `\n## ${stamp} · ${title}\n\n${body}\n`;
-  return { kind, block, preview: block.trim(), defaultedDue: false };
+  // Work Log form: one bullet, the text kept near-verbatim, further lines nested under it.
+  const given = String(input.title || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 120);
+  const [first, ...rest] = text.split('\n');
+  const lines = [`- ${timeIST()} — ${given ? `**${given}** ` : ''}${first.replace(/^#+\s*/, '')}`, ...rest.map((l) => (l.trim() ? `    ${l.replace(/^(#{1,6})\s/, '\\$1 ')}` : ''))].filter((l, i, a) => l !== '' || (a[i + 1] !== undefined && a[i + 1] !== ''));
+  return { kind, block, lines, preview: lines.join('\n'), inboxPreview: block.trim(), defaultedDue: false };
 }
 
 export function createProposals(cfg, store, vault) {
-  const inboxRel = cfg.inboxPath;
-  if (!vault.allowed(inboxRel)) throw new Error(`MCP_INBOX_PATH ${inboxRel} is not on the ${cfg.profile} side of the vault`);
+  const daily = cfg.inboxPath === 'daily';
+  const inboxRel = daily ? '' : cfg.inboxPath;
+  if (inboxRel && !vault.allowed(inboxRel)) throw new Error(`MCP_INBOX_PATH ${inboxRel} is not on the ${cfg.profile} side of the vault`);
+  const exists = (rel) => access(path.join(vault.root, rel)).then(() => true, () => false);
+
+  /** Where a capture goes: { target, mode: 'daily' | 'append' }. */
+  async function placement(input) {
+    if (input.target) {
+      const rel = vault.cleanPath(input.target);
+      if (!(await exists(rel))) throw new ProposalError(`${rel} does not exist; give an existing note, or leave target empty for today's daily note`);
+      return { target: rel, mode: 'append' };
+    }
+    if (daily) return { target: `01-Daily/${todayIST()}.md`, mode: 'daily' };
+    return { target: inboxRel, mode: 'append' };
+  }
 
   async function propose(input, cid) {
     const cap = buildCapture(input);
+    const where = await placement(input);
     const requestId = input.request_id ? String(input.request_id).slice(0, 100) : '';
+    const block = where.mode === 'daily' ? `${cap.lines.join('\n')}\n` : cap.block;
+    const preview = where.mode === 'daily' ? cap.preview : (cap.inboxPreview || cap.preview);
     return store.update((d) => {
-      // Idempotent: the same request id, or the same pending text, returns the first proposal.
-      const dup = d.proposals.find((p) => (requestId && p.requestId === requestId) || (p.status === 'pending' && p.block === cap.block && cap.kind === 'task'));
+      // Idempotent: the same request id, or the same pending task, returns the first proposal.
+      const dup = d.proposals.find((p) => (requestId && p.requestId === requestId) || (p.status === 'pending' && cap.kind === 'task' && p.preview === preview && p.target === where.target));
       if (dup) return { ...view(dup), duplicate: true };
-      const p = { id: id(), kind: cap.kind, block: cap.block, preview: cap.preview, defaultedDue: cap.defaultedDue, target: inboxRel, requestId, cid, status: 'pending', created: Date.now() };
+      const p = { id: id(), kind: cap.kind, block, preview, defaultedDue: cap.defaultedDue, target: where.target, mode: where.mode, requestId, cid, status: 'pending', created: Date.now() };
       d.proposals.push(p);
       return view(p);
     });
@@ -101,17 +125,47 @@ export function createProposals(cfg, store, vault) {
     });
   }
 
-  async function apply(p) {
+  /** Adds the entry to that day's Work Log; creates the daily note from the template when missing. */
+  async function writeDaily(p) {
+    const ymd = p.target.slice('01-Daily/'.length, -3);
+    // After a month rollover the note sits in 01-Daily/YYYY-MM/; filenames never change.
+    const archived = `01-Daily/${ymd.slice(0, 7)}/${ymd}.md`;
+    if (!(await exists(p.target)) && await exists(archived)) p.target = archived;
     const abs = path.join(vault.root, p.target);
+    let text;
+    let created = false;
+    if (await exists(p.target)) {
+      text = await readFile(abs, 'utf8');
+    } else {
+      const tpl = await readFile(path.join(vault.root, '90-Templates', 'Daily.md'), 'utf8').catch(() => '');
+      text = tpl ? renderTemplate(tpl, ymd) : minimalDaily(ymd);
+      created = true;
+      await mkdir(path.dirname(abs), { recursive: true });
+    }
+    await writeFile(abs, insertWorkLog(text, p.block.replace(/\n$/, '').split('\n')), 'utf8');
+    return created;
+  }
+
+  async function apply(p) {
     const isGit = cfg.git !== false && await access(path.join(vault.root, '.git')).then(() => true, () => false);
     if (isGit) await git(['pull', '-q', '--rebase', '--autostash']).catch(() => {});
-    await mkdir(path.dirname(abs), { recursive: true });
-    const exists = await access(abs).then(() => true, () => false);
-    const header = exists ? '' : `---\ntype: idea\nsource: vault\ntags: [pwis-inbox]\n---\n\n# PWIS inbox (${cfg.profile})\n\nCaptures approved from Claude connectors. Move or tick them like any other note.\n\n`;
-    await appendFile(abs, header + p.block, 'utf8');
+    let created = false;
+    if (p.mode === 'daily') {
+      created = await writeDaily(p);
+    } else {
+      const abs = path.join(vault.root, p.target);
+      await mkdir(path.dirname(abs), { recursive: true });
+      const has = await access(abs).then(() => true, () => false);
+      const isInbox = p.target === inboxRel;
+      if (!has && !isInbox) throw new ProposalError(`${p.target} no longer exists`);
+      const header = has ? '' : `---\ntype: idea\nsource: vault\ntags: [pwis-inbox]\n---\n\n# PWIS inbox (${cfg.profile})\n\nCaptures approved from Claude connectors. Move or tick them like any other note.\n\n`;
+      let lead = '';
+      if (has) { const cur = await readFile(abs, 'utf8'); if (cur && !cur.endsWith('\n')) lead = '\n'; }
+      await appendFile(abs, header + lead + p.block, 'utf8');
+    }
     if (!isGit) return { status: 'applied', note: 'the vault is not a Git checkout, so nothing was committed' };
     await git(['add', '--', p.target]);
-    await git(['commit', '-q', '-m', `pwis-${cfg.profile}: ${p.kind} from connector (${p.id})`, '--', p.target]);
+    await git(['commit', '-q', '-m', `pwis-${cfg.profile}: ${p.kind} from connector${created ? ', new daily note' : ''} (${p.id})`, '--', p.target]);
     const sha = (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
     try {
       await git(['push', '-q']);
@@ -145,5 +199,5 @@ export function createProposals(cfg, store, vault) {
     try { await git(['pull', '-q', '--ff-only']); return true; } catch { return false; }
   }
 
-  return { propose, list, decide, pull, inboxRel };
+  return { propose, list, decide, pull, inboxRel, daily };
 }

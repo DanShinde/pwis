@@ -4,7 +4,8 @@ import { readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { buildCapture } from '../lib/proposals.js';
-import { parseTask, redact } from '../lib/vault.js';
+import { parseTask, redact, todayIST } from '../lib/vault.js';
+import { formatDate, insertWorkLog, renderTemplate } from '../lib/daily.js';
 import { PASSWORD, call, code, connect, makeApp, req, rpc } from './helpers.mjs';
 
 test('redact cuts rating sections, keeps the rest, ignores code fences', () => {
@@ -108,10 +109,11 @@ test('propose -> nothing written -> approve on the page -> committed and pushed'
   const t = await connect(app, { step: -1 });
   const p = (await call(app, t.access_token, 'propose_capture', { kind: 'task', text: 'Order spare VFD', due: '2026-12-15', request_id: 'r1' })).structuredContent;
   assert.equal(p.status, 'pending');
-  assert.equal(p.target, '08-AI/PWIS Inbox.md');
+  const daily = `01-Daily/${todayIST()}.md`;
+  assert.equal(p.target, daily, "work captures go to today's daily note, not 08-AI");
   const again = (await call(app, t.access_token, 'propose_capture', { kind: 'task', text: 'something else', request_id: 'r1' })).structuredContent;
   assert.equal(again.id, p.id, 'same request_id returns the first proposal');
-  await assert.rejects(readFile(path.join(dir, '08-AI/PWIS Inbox.md')), 'nothing written before approval');
+  await assert.rejects(readFile(path.join(dir, daily)), 'nothing written before approval');
 
   // Approvals page needs its own sign-in.
   let r = await req(app, 'GET', '/mcp/approvals');
@@ -134,15 +136,15 @@ test('propose -> nothing written -> approve on the page -> committed and pushed'
   assert.equal(r.status, 303);
   assert.match(decodeURIComponent(r.headers.get('location')), /committed and pushed/);
 
-  const inbox = await readFile(path.join(dir, '08-AI/PWIS Inbox.md'), 'utf8');
-  assert.match(inbox, /^---\ntype: idea/);
-  assert.ok(inbox.includes('- [ ] Order spare VFD 📅 2026-12-15\n'));
+  const inbox = await readFile(path.join(dir, daily), 'utf8');
+  assert.match(inbox, /^# template conveyor\n/, 'created from 90-Templates/Daily.md');
+  assert.ok(inbox.includes('## 📝 Work Log\n- [ ] Order spare VFD 📅 2026-12-15\n'));
   const log = execFileSync('git', ['log', '--oneline', '-1', 'main'], { cwd: remote }).toString();
-  assert.match(log, /pwis-work: task from connector/);
+  assert.match(log, /pwis-work: task from connector, new daily note/);
 
   // Approving twice does not append twice.
   await req(app, 'POST', '/mcp/approvals/decide', { headers: { cookie }, form: { id: p.id, decision: 'approve' } });
-  const again2 = await readFile(path.join(dir, '08-AI/PWIS Inbox.md'), 'utf8');
+  const again2 = await readFile(path.join(dir, daily), 'utf8');
   assert.equal(again2.split('Order spare VFD').length, 2);
 
   const listed = (await call(app, t.access_token, 'list_proposals', { status: 'applied' })).structuredContent.proposals;
@@ -163,7 +165,7 @@ test('reject writes nothing; inbox outside the profile side is refused at start'
     const cookie = r.headers.get('set-cookie').split(';')[0];
     await req(app, 'POST', '/mcp/approvals/decide', { headers: { cookie }, form: { id: p.id, decision: 'reject' } });
   });
-  await assert.rejects(readFile(path.join(dir, '08-AI/PWIS Inbox.md')));
+  await assert.rejects(readFile(path.join(dir, `01-Daily/${todayIST()}.md`)));
   await assert.rejects(makeApp({ MCP_INBOX_PATH: 'Personal/x.md' }), /not on the work side/);
   await writeFile(path.join(dir, 'unused.md'), '');
 });
@@ -218,4 +220,36 @@ test('search_notes: uses the search service when set, falls back to keyword when
     assert.match(r2.structuredContent.note, /keyword results only/);
     assert.ok(r2.structuredContent.results.some((x) => x.path === '02-Projects/A1562.md'));
   } finally { srv.close(); }
+});
+
+test('daily note: Work Log insert, template tokens, dates', () => {
+  const note = '---\ntype: daily\n---\n# Fri\n\n## 📝 Work Log\n- 09:00 — first\n\n## 🎯 Tasks\n- [ ] x\n';
+  assert.equal(insertWorkLog(note, ['- 10:00 — second']), '---\ntype: daily\n---\n# Fri\n\n## 📝 Work Log\n- 09:00 — first\n- 10:00 — second\n\n## 🎯 Tasks\n- [ ] x\n');
+  assert.equal(insertWorkLog('# A\r\n\r\n## Work Log\r\n', ['- y']), '# A\r\n\r\n## Work Log\r\n- y\r\n');
+  assert.equal(insertWorkLog('# A\n', ['- y']), '# A\n\n## 📝 Work Log\n- y\n');
+  const t = renderTemplate('date: {{date:YYYY-MM-DD}}\n# {{date:dddd, D MMMM YYYY}}\n[[{{yesterday:YYYY-MM-DD}}]] [[{{date:gggg-[W]ww}}]] <% tp.date.now("YYYY-MM-DD", 1) %> <% tp.user.x() %>', '2026-12-11');
+  assert.equal(t, 'date: 2026-12-11\n# Friday, 11 December 2026\n[[2026-12-10]] [[2026-W50]] 2026-12-12 ');
+  assert.equal(formatDate(new Date('2027-01-01T12:00:00Z'), 'gggg-[W]ww'), '2026-W53');
+});
+
+test('captures: notes near-verbatim in the Work Log, target appends to an existing note, inbox still configurable', async () => {
+  const { app, dir } = await makeApp();
+  const t = await connect(app, { step: -1 });
+  const n = (await call(app, t.access_token, 'propose_capture', { kind: 'note', text: 'Vendor said the VFD ships Monday.\n# not a heading' })).structuredContent;
+  assert.match(n.preview, /^- \d\d:\d\d — Vendor said the VFD ships Monday\.\n    \\# not a heading$/);
+  const pt = (await call(app, t.access_token, 'propose_capture', { kind: 'task', text: 'Close punch 5', due: '2026-12-20', target: '02-Projects/A1562.md' })).structuredContent;
+  assert.equal(pt.target, '02-Projects/A1562.md');
+  for (const bad of ['Personal/Health.md', '00-Dashboard/Team Ratings.md', '02-Projects/Nope.md']) {
+    assert.ok((await call(app, t.access_token, 'propose_capture', { kind: 'task', text: 'x', target: bad })).isError, bad);
+  }
+  const cookie = (await req(app, 'POST', '/mcp/approvals/login', { form: { password: PASSWORD, code: await code(0) } })).headers.get('set-cookie').split(';')[0];
+  for (const id of [n.id, pt.id]) await req(app, 'POST', '/mcp/approvals/decide', { headers: { cookie }, form: { id, decision: 'approve' } });
+  const proj = await readFile(path.join(dir, '02-Projects/A1562.md'), 'utf8');
+  assert.ok(proj.endsWith('- [ ] Undated backlog thing\n- [ ] Close punch 5 📅 2026-12-20\n'));
+  const day = await readFile(path.join(dir, `01-Daily/${todayIST()}.md`), 'utf8');
+  assert.match(day, /## 📝 Work Log\n- \d\d:\d\d — Vendor said the VFD ships Monday\./);
+  const { app: inb, dir: d2 } = await makeApp({ MCP_INBOX_PATH: '05-Ideas/Inbox.md' });
+  const t2 = await connect(inb, { step: -1 });
+  assert.equal((await call(inb, t2.access_token, 'propose_capture', { kind: 'task', text: 'x' })).structuredContent.target, '05-Ideas/Inbox.md');
+  await writeFile(path.join(d2, 'unused.md'), '');
 });
