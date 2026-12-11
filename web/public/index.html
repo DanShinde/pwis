@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04070d">
 <meta name="color-scheme" content="dark">
-<meta name="build" content="2026-12-11.4">
+<meta name="build" content="2026-12-11.6">
 <title>PWIS</title>
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -31,6 +31,8 @@
   <nav class="tabs" aria-label="Sections">
     <a href="#/chat" data-view="chat">Chat</a>
     <a href="#/today" data-view="today">Today</a>
+    <a href="#/tasks" data-view="tasks">Tasks</a>
+    <a href="#/insights" data-view="insights">Insights</a>
     <a href="#/status" data-view="status">Status</a>
   </nav>
   <div class="top-right">
@@ -148,6 +150,71 @@
     </div>
   </main>
 
+  <main id="view-tasks" class="view today-view tasks-view" hidden>
+    <section class="today-hero">
+      <div>
+        <p class="eyebrow">From the vault · <span class="p-short"></span></p>
+        <h1>Tasks</h1>
+      </div>
+      <div class="hero-right">
+        <button id="tasks-refresh" class="icon-btn ghost" type="button" aria-label="Refresh tasks">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 01-9.7 3.5M2.5 8a5.5 5.5 0 019.7-3.5M12.5 1.5v3h-3M3.5 14.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+    <div class="tasks-bar">
+      <div id="tasks-counts" class="pills"></div>
+      <label class="sr" for="tasks-project">Filter by note or project</label>
+      <select id="tasks-project" class="select"><option value="">All notes</option></select>
+      <label class="check"><input id="tasks-undated" type="checkbox"> No date</label>
+    </div>
+    <p id="tasks-state" class="muted small" role="status"></p>
+    <div id="tasks-list" class="tasks-list"></div>
+    <p class="muted small">Tick marks a task done in the vault (✅ today; a 🔁 task gets its next one). ⏰ moves its 📅 by a day, three days or a week. #habit items live on Insights.</p>
+    <div id="tasks-toast" class="toast" role="status" hidden></div>
+  </main>
+
+  <main id="view-insights" class="view today-view insights-view" hidden>
+    <section class="today-hero">
+      <div>
+        <p class="eyebrow">Straight from the vault · no model</p>
+        <h1>Insights</h1>
+      </div>
+      <div class="hero-right">
+        <button id="ins-refresh" class="icon-btn ghost" type="button" aria-label="Refresh insights">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 01-9.7 3.5M2.5 8a5.5 5.5 0 019.7-3.5M12.5 1.5v3h-3M3.5 14.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+    <p id="ins-state" class="muted small" role="status"></p>
+    <section class="card mood-card" aria-labelledby="mood-h">
+      <h2 id="mood-h">How's today?</h2>
+      <div class="mood-row">
+        <div id="mood-faces" class="mood-faces" role="group" aria-label="Mood"></div>
+        <label class="sr" for="mood-note">Note (optional)</label>
+        <input id="mood-note" class="mood-note" type="text" maxlength="200" placeholder="A word on why (optional)" autocomplete="off">
+      </div>
+      <p id="mood-state" class="muted small" role="status"></p>
+    </section>
+    <section id="ins-tiles" class="stats stats4" aria-label="Tasks at a glance"></section>
+    <section class="card recap-card">
+      <div>
+        <h2>Week recap</h2>
+        <p id="recap-sub" class="muted small">Loading…</p>
+      </div>
+      <button id="recap-play" class="gate-btn" type="button" disabled>▶ Play</button>
+    </section>
+    <div class="ins-grid">
+      <section class="card" aria-labelledby="heat-h"><h2 id="heat-h">Habits · 12 weeks</h2><div id="ins-heat"></div></section>
+      <section class="card" aria-labelledby="mood30-h"><h2 id="mood30-h">Mood · 30 days</h2><div id="ins-mood"></div></section>
+      <section class="card" aria-labelledby="weeks-h"><h2 id="weeks-h">Tasks closed per week</h2><div id="ins-weeks"></div></section>
+      <section class="card" aria-labelledby="cad-h"><h2 id="cad-h">Work Log entries · 14 days</h2><div id="ins-cadence"></div></section>
+      <section class="card" aria-labelledby="proj-h"><h2 id="proj-h">Projects in daily notes · 30 days</h2><div id="ins-projects"></div></section>
+      <section class="card" aria-labelledby="otd-h"><h2 id="otd-h">On this day</h2><div id="ins-otd"></div></section>
+      <section class="card wide" aria-labelledby="links-h"><h2 id="links-h">Loose ends: links worth adding</h2><div id="ins-links"></div></section>
+    </div>
+  </main>
+
   <main id="view-status" class="view status-view" hidden>
     <div class="status-head">
       <div>
@@ -206,6 +273,15 @@
   </div>
 </div>
 
+<div id="recap" class="recap" role="dialog" aria-modal="true" aria-label="Week recap" hidden>
+  <div id="recap-dots" class="recap-dots" aria-hidden="true"></div>
+  <button id="recap-close" class="icon-btn ghost recap-close" type="button" aria-label="Close recap">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+  <div id="recap-stage" class="recap-stage" aria-live="polite"></div>
+  <p class="recap-hint">Tap right for next, left for back · Esc to close</p>
+</div>
+
 <div id="live" class="live" role="dialog" aria-modal="true" aria-label="Live voice" data-state="off" hidden>
   <div class="live-top">
     <span class="live-badge"><i aria-hidden="true"></i>Live</span>
@@ -233,6 +309,8 @@
 <nav class="bottom" aria-label="Sections">
   <a href="#/chat" data-view="chat"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 4h12v9H8l-4 3V4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Chat</a>
   <a href="#/today" data-view="today"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v4l2.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Today</a>
+  <a href="#/tasks" data-view="tasks"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3.5" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 10.2l2.3 2.3 4.7-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Tasks</a>
+  <a href="#/insights" data-view="insights"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 16V10M8 16V5M12 16v-8M16 16v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Insights</a>
   <a href="#/history" data-view="history"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>History</a>
   <a href="#/status" data-view="status"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 10h4l2-5 4 10 2-5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Status</a>
 </nav>

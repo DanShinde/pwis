@@ -5,6 +5,7 @@
 //   /mcp                                           MCP endpoint (bearer token)
 //   /mcp/approvals                                 Dan's approvals page (password + code)
 //   /device/*                                      Windows connector (per-device token, outbound from the PC)
+//   /webapi/*                                      web app data (tasks, insights); server-to-server, HERMES_API_KEY
 
 import { escapeHtml, html, json } from './http.js';
 import { createDevices, DeviceError } from './devices.js';
@@ -13,6 +14,7 @@ import { createLogin, createOAuth, SESSION_COOKIE } from './oauth.js';
 import { createProposals } from './proposals.js';
 import { openStore } from './store.js';
 import { createVault } from './vault.js';
+import { createWebApi } from './webapi.js';
 
 export async function createApp(cfg, overrides = {}) {
   const store = overrides.store || await openStore(cfg.dataDir);
@@ -22,6 +24,7 @@ export async function createApp(cfg, overrides = {}) {
   const proposals = createProposals(cfg, store, vault);
   const devices = cfg.devices ? createDevices(cfg, store, vault, proposals, oauth.audit) : null;
   const mcp = createMcp(cfg, { vault, proposals, devices, audit: oauth.audit });
+  const webapi = createWebApi(cfg, { vault, proposals, ...(overrides.fetchImpl ? { fetchImpl: overrides.fetchImpl } : {}), ...(overrides.now ? { now: overrides.now } : {}) });
   const allowedOrigins = new Set([cfg.base, 'https://claude.ai']);
 
   // Form posts from our own pages. Browsers send `Origin: null` under
@@ -196,6 +199,7 @@ export async function createApp(cfg, overrides = {}) {
         return await mcp.handle(request, auth);
       }
       if (p === '/mcp/approvals' || p.startsWith('/mcp/approvals/')) return await approvals(request, url);
+      if (p.startsWith('/webapi/')) return await webapi.handle(request, url);
       if (devices && p.startsWith('/device/')) {
         // The agent is not a browser; refuse anything that looks like one.
         if (request.headers.get('origin') || request.headers.get('sec-fetch-site')) return json({ error: 'browsers are not allowed here' }, 403);
@@ -209,5 +213,5 @@ export async function createApp(cfg, overrides = {}) {
     }
   }
 
-  return { fetch, store, vault, oauth, proposals, devices, mcp };
+  return { fetch, store, vault, oauth, proposals, devices, mcp, webapi };
 }

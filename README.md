@@ -25,6 +25,8 @@ Phase 4: the per-host Compose stack (Hermes gateway, Neon migrations, backups, o
 
 A host holds only its own profile's secrets and only its side of the vault. When an A1 VM or a local server is available, `docker compose --profile local` brings Postgres and Caddy back onto the host.
 
+The web app also has a Tasks board (tick, snooze) and Insights (mood, metrics, on-this-day, link suggestions, week recap), served from each host's connector (`/webapi/*`).
+
 Each bot sends a morning briefing (06:30) and a Sunday weekly review to Dan on Telegram, captures text, tasks and photos (with the text in them read out) straight into the vault, and the web app can attach photos too (`docs/SCHEDULES.md`).
 
 Hermes and the connector find notes by meaning as well as by keyword through each host's `search` service (`docs/SEARCH.md`).
@@ -48,7 +50,7 @@ scripts/             setup-micro, db-migrate, backup, oci-launch, health, search
 docs/DEPLOYMENT.md   accounts, VM creation, host setup, web app, backup and restore
 docs/RAILWAY.md      run one bot on Railway Free while Oracle has no capacity
 web/                 PWA: static app, Pages middleware (sign-in + Hermes proxy), mock Hermes, tests
-mcp/                 Claude connector: remote MCP server + OAuth for one profile, approvals page, tests
+mcp/                 Claude connector: remote MCP server + OAuth for one profile, approvals page, web app data API (/webapi), tests
 docs/CONNECTOR.md    turning the connector on and adding it to Claude (Duet, claude.ai, Claude Code)
 search/              vault search: indexer (vault -> Neon pgvector) + meaning/keyword search, MCP tool for Hermes, tests
 docs/SEARCH.md       how vault search works, what is indexed, re-indexing and switching providers

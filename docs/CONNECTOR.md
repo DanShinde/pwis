@@ -5,6 +5,7 @@ Each PWIS host can serve a **remote MCP server** for its own profile, so Claude 
 ```
 Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /oauth/*, /.well-known/oauth-*  ──> mcp:8650 ──> vault checkout (this profile's side)
                                                          ├─ /device/* (Windows connector, per-device token) ──> mcp:8650
+                                                         ├─ /webapi/* (web app data: tasks, insights; HERMES_API_KEY) ──> mcp:8650
                                                          └─ everything else                       ──> hermes:8642
 ```
 

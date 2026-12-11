@@ -145,5 +145,35 @@ export function createProposals(cfg, store, vault) {
     try { await git(['pull', '-q', '--ff-only']); return true; } catch { return false; }
   }
 
-  return { propose, list, decide, pull, inboxRel };
+  /**
+   * Commits files Dan changed himself from the web app (tick, snooze, mood, link)
+   * and pushes. Same identity and credentials as approved captures.
+   */
+  async function commitFiles(files, message) {
+    const isGit = cfg.git !== false && await access(path.join(vault.root, '.git')).then(() => true, () => false);
+    if (!isGit) return { note: 'the vault is not a Git checkout, so nothing was committed' };
+    await git(['add', '--', ...files]);
+    await git(['commit', '-q', '-m', message, '--', ...files]);
+    const sha = (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
+    try {
+      await git(['push', '-q']);
+    } catch {
+      try {
+        await git(['pull', '-q', '--rebase', '--autostash']);
+        await git(['push', '-q']);
+      } catch (e) {
+        return { commit: sha, note: `saved on the host, push failed (${String(e.stderr || e.message).split('\n')[0].slice(0, 160)}); the next push carries it` };
+      }
+    }
+    return { commit: sha, note: 'saved and pushed' };
+  }
+
+  /** Rebase onto the remote before a web-app edit, so the line numbers match the latest note. */
+  async function syncForEdit() {
+    if (cfg.git === false) return;
+    if (!(await access(path.join(vault.root, '.git')).then(() => true, () => false))) return;
+    await git(['pull', '-q', '--rebase', '--autostash']).catch(() => {});
+  }
+
+  return { propose, list, decide, pull, inboxRel, commitFiles, syncForEdit };
 }
