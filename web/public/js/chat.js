@@ -11,6 +11,7 @@ let current = null; // chat id, or null for a fresh, unsaved chat
 let active = null; // { chatId, controller }
 let flushing = false;
 let filter = '';
+let liveListener = null; // live voice mode: gets each stream event of turns it started
 let syncing = null;
 const loading = new Set(); // chat ids whose transcript is being fetched
 const SOURCE = { telegram: 'Telegram', cron: 'Scheduled', cli: 'Terminal', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp' };
@@ -110,6 +111,25 @@ function autosize() {
 function setOffline(off) {
   els.offline.hidden = !off;
 }
+
+/**
+ * Live voice mode: send a spoken message in the open chat (or a new one) and
+ * hand every stream event of that turn to onEvent, ending with {type:'end'}.
+ * Returns false when it can't be sent right now (offline or busy).
+ */
+export function sendLive(text, onEvent) {
+  if (!navigator.onLine || active || flushing) return false;
+  if (store.allChats().some((c) => c.messages.some((m) => m.status === 'queued'))) return false;
+  liveListener = onEvent;
+  pendingLive = true;
+  const id = send(text);
+  pendingLive = false;
+  if (id && location.hash !== `#/chat/${id}`) history.replaceState(null, '', `#/chat/${id}`);
+  return Boolean(id);
+}
+let pendingLive = false;
+
+export function stopTurn() { stop(); }
 
 /** Start a new chat with this message (used by Today), then show it. */
 export function startChat(text, title) {
@@ -389,7 +409,7 @@ function send(text) {
   autosize();
   const busy = Boolean(active) || flushing || store.allChats().some((c) => c.messages.some((m) => m.status === 'queued'));
   const userMsg = store.addMessage(chat.id, {
-    role: 'user', content: message, idem: store.uid('idem'),
+    role: 'user', content: message, idem: store.uid('idem'), ...(pendingLive ? { live: true } : {}),
     status: navigator.onLine && !busy ? 'sending' : 'queued',
   });
   rerender(chat.id, userMsg);
@@ -442,7 +462,10 @@ async function runTurn(chatId, userMsgId) {
 
   let ok = true;
   try {
+    const listen = user.live ? liveListener : null;
+    if (listen) listen({ type: 'start', chatId, stop: () => controller.abort() });
     await streamChat({ sessionId: chat.sessionId, message: user.content, idempotencyKey: user.idem, signal: controller.signal }, (ev) => {
+      if (listen) listen(ev);
       if (ev.type === 'delta') {
         bot.content += ev.text;
       } else if (ev.type === 'tool') {
@@ -496,6 +519,10 @@ async function runTurn(chatId, userMsgId) {
     const b = chatNow && chatNow.messages.find((m) => m.id === bot.id);
     if (b) rerender(chatId, b);
     rerender(chatId, chatNow.messages.find((m) => m.id === userMsgId));
+  }
+  if (user.live && liveListener) {
+    const b = store.getChat(chatId)?.messages.find((m) => m.id === bot.id);
+    liveListener({ type: 'end', ok, text: b ? b.content : '', approval: Boolean(b && b.approval && !b.approval.answer), error: b && b.status === 'error' ? b.error : '' });
   }
   setTimeout(flushOutbox, 0);
   return ok;
