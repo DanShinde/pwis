@@ -4,6 +4,7 @@ Each PWIS host can serve a **remote MCP server** for its own profile, so Claude 
 
 ```
 Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /oauth/*, /.well-known/oauth-*  ──> mcp:8650 ──> vault checkout (this profile's side)
+                                                         ├─ /device/* (Windows connector, per-device token) ──> mcp:8650
                                                          └─ everything else                       ──> hermes:8642
 ```
 
@@ -16,6 +17,8 @@ Claude (Duet / claude.ai / Code) ──HTTPS──> Caddy :443 ─┬─ /mcp, /
 | `list_notes` | `vault.read` | Notes by folder, newest first |
 | `list_tasks` | `vault.read` | Tasks-plugin checkboxes: open, overdue, done, by due date (📅), priority and folder; `#habit` skipped |
 | `list_proposals` | `vault.read` | Captures proposed through the connector and their state |
+| `pc_status`, `pc_list_files`, `pc_read_file` | `vault.read` | Dan's PC through the Windows connector: online state, and files as they are on the PC now (see `docs/WINDOWS-CONNECTOR.md`) |
+| `propose_pc_file_change` | `vault.propose` | Create, append, replace or move a file in the PC's vault after approval, inside the PC's write allowlist |
 | `propose_capture` | `vault.propose` | Proposes a task (always with a 📅 date, today by default) or a note. **Nothing is written** until you approve it |
 
 Approving happens at `https://<PWIS_DOMAIN>/mcp/approvals`, behind your own password and authenticator code. An approved capture is appended to `08-AI/PWIS Inbox.md` (personal: `Personal/PWIS Inbox.md`), then committed and pushed to MyVault as `pwis-<profile>: task from connector (<id>)`. The Task Board picks the tasks up like any other task.

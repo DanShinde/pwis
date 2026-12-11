@@ -6,9 +6,9 @@ name: Connector
 on:
   push:
     branches: [main]
-    paths: ['mcp/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
+    paths: ['mcp/**', 'connector/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
   pull_request:
-    paths: ['mcp/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
+    paths: ['mcp/**', 'connector/**', 'web/lib/auth.js', 'web/public/js/otp.js', '.github/workflows/mcp.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,29 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - name: Windows agent tests (Linux)
+        working-directory: connector
+        run: npm test
       - name: Image builds
         working-directory: .
         run: docker build -q -f mcp/Dockerfile -t pwis-mcp:ci .
+
+  # The agent runs on Dan's Windows PC: test its path guard against real Windows
+  # paths, case folding and junctions too.
+  agent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Agent tests
+        working-directory: connector
+        run: npm test
+      - name: Installer parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\connector\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }

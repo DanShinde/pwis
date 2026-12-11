@@ -53,5 +53,7 @@ export function loadConfig(env) {
     // Vault search service on this host (search/): meaning + keyword. Empty = keyword only.
     searchUrl: /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(env.SEARCH_URL || '').replace(/\/+$/, '')) ? String(env.SEARCH_URL).replace(/\/+$/, '') : '',
     searchKey: String(env.SEARCH_API_KEY || ''),
+    // Windows connector (Dan's PC dials out with a per-device token). MCP_DEVICES=off hides it.
+    devices: env.MCP_DEVICES !== 'off',
   };
 }

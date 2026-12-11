@@ -25,10 +25,14 @@ test('tools/list: read tools plus propose_capture; writes off hides it', async (
   const { app } = await makeApp();
   const t = await connect(app);
   const names = (await rpc(app, t.access_token, 'tools/list')).body.result.tools.map((x) => x.name);
-  assert.deepEqual(names, ['search_notes', 'read_note', 'list_notes', 'list_tasks', 'list_proposals', 'propose_capture']);
+  assert.deepEqual(names, ['search_notes', 'read_note', 'list_notes', 'list_tasks', 'list_proposals', 'propose_capture', 'pc_status', 'pc_list_files', 'pc_read_file', 'propose_pc_file_change']);
   const { app: ro } = await makeApp({ MCP_WRITES: 'off' });
   const t2 = await connect(ro);
-  assert.ok(!(await rpc(ro, t2.access_token, 'tools/list')).body.result.tools.some((x) => x.name === 'propose_capture'));
+  const roNames = (await rpc(ro, t2.access_token, 'tools/list')).body.result.tools.map((x) => x.name);
+  assert.ok(!roNames.includes('propose_capture') && !roNames.includes('propose_pc_file_change'));
+  const { app: nd } = await makeApp({ MCP_DEVICES: 'off' });
+  const t3 = await connect(nd);
+  assert.ok(!(await rpc(nd, t3.access_token, 'tools/list')).body.result.tools.some((x) => x.name.startsWith('pc_')));
 });
 
 test('search: work side only, no ratings, no templates or dot folders', async () => {
